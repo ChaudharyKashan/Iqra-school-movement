@@ -235,25 +235,30 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
           <span class="font-headline text-title-md text-light-on-surface">Class &amp; Add Student</span>
           <select id="m-teacher-class-select" aria-label="Select Class" class="rounded border border-light-outline-variant bg-light-surface px-2.5 py-1 text-xs">
             <option value="ALL">All Classes</option>
-            <option value="Class 1-A">Class 1-A</option>
-            <option value="Class 2-A">Class 2-A</option>
-            <option value="Class 3-A">Class 3-A</option>
-            <option value="Class 4-A">Class 4-A</option>
-            <option value="Class 5-A">Class 5-A</option>
-            <option value="Class 6-A">Class 6-A</option>
-            <option value="Class 7-A">Class 7-A</option>
-            <option value="Class 8-A">Class 8-A</option>
-            <option value="Class 9-A" selected>Class 9-A</option>
-            <option value="Class 10-A">Class 10-A</option>
+            <option value="Nursery">Nursery</option>
+            <option value="Prep">Prep</option>
+            <option value="Class 1">Class 1</option>
+            <option value="Class 2">Class 2</option>
+            <option value="Class 3">Class 3</option>
+            <option value="Class 4">Class 4</option>
+            <option value="Class 5">Class 5</option>
+            <option value="Class 6">Class 6</option>
+            <option value="Class 7">Class 7</option>
+            <option value="Class 8">Class 8</option>
+            <option value="Class 9">Class 9</option>
+            <option value="Class 10">Class 10</option>
           </select>
         </div>
         <div class="grid grid-cols-2 gap-gutter-sm">
-          <input id="m-new-stu-name" type="text" placeholder="Student Name" class="rounded border border-light-outline-variant bg-light-surface px-3 py-2 text-sm">
-          <input id="m-new-stu-reg" type="text" placeholder="Reg # (e.g. REG-1005)" class="rounded border border-light-outline-variant bg-light-surface px-3 py-2 text-sm font-mono">
+          <input id="m-new-stu-name" type="text" placeholder="Student Name *" class="rounded border border-light-outline-variant bg-light-surface px-3 py-2 text-sm">
+          <input id="m-new-stu-reg" type="text" placeholder="Reg # * (e.g. REG-1005)" class="rounded border border-light-outline-variant bg-light-surface px-3 py-2 text-sm font-mono">
           <input id="m-new-stu-roll" type="text" placeholder="Roll # (e.g. #33)" class="rounded border border-light-outline-variant bg-light-surface px-3 py-2 text-sm font-mono">
-          <input id="m-new-stu-parent" type="text" placeholder="Parent Name" class="rounded border border-light-outline-variant bg-light-surface px-3 py-2 text-sm">
+          <input id="m-new-stu-phone" type="tel" placeholder="Phone (0300-1234567)" class="rounded border border-light-outline-variant bg-light-surface px-3 py-2 text-sm font-mono">
+          <input id="m-new-stu-father" type="text" placeholder="Father Name" class="rounded border border-light-outline-variant bg-light-surface px-3 py-2 text-sm">
+          <input id="m-new-stu-mother" type="text" placeholder="Mother Name" class="rounded border border-light-outline-variant bg-light-surface px-3 py-2 text-sm">
         </div>
-        <input id="m-new-stu-cnic" type="text" placeholder="Parent CNIC (e.g. 61101-1234567-1)" class="rounded border border-light-outline-variant bg-light-surface px-3 py-2 text-sm font-mono">
+        <input id="m-new-stu-father-cnic" type="text" placeholder="Father CNIC (61101-1234567-1)" class="rounded border border-light-outline-variant bg-light-surface px-3 py-2 text-sm font-mono">
+        <input id="m-new-stu-mother-cnic" type="text" placeholder="Mother CNIC (61101-7654321-2)" class="rounded border border-light-outline-variant bg-light-surface px-3 py-2 text-sm font-mono">
         <button id="m-add-student-btn" type="button" class="w-full py-2 rounded bg-light-primary text-light-on-primary font-body text-label-lg">+ Add Student</button>
       </article>
 

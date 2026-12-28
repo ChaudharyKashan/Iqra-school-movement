@@ -286,43 +286,57 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
                 <label for="teacher-class-select" class="font-body text-label-sm text-light-on-surface font-semibold">Select Class:</label>
                 <select id="teacher-class-select" class="rounded border border-light-outline-variant bg-light-surface-container-lowest px-3 py-1.5 font-body text-body-md text-light-on-surface">
                   <option value="ALL">All Classes</option>
-                  <option value="Class 1-A">Class 1-A</option>
-                  <option value="Class 2-A">Class 2-A</option>
-                  <option value="Class 3-A">Class 3-A</option>
-                  <option value="Class 4-A">Class 4-A</option>
-                  <option value="Class 5-A">Class 5-A</option>
-                  <option value="Class 6-A">Class 6-A</option>
-                  <option value="Class 7-A">Class 7-A</option>
-                  <option value="Class 8-A">Class 8-A</option>
-                  <option value="Class 9-A" selected>Class 9-A</option>
-                  <option value="Class 10-A">Class 10-A</option>
+                  <option value="Nursery">Nursery</option>
+                  <option value="Prep">Prep</option>
+                  <option value="Class 1">Class 1</option>
+                  <option value="Class 2">Class 2</option>
+                  <option value="Class 3">Class 3</option>
+                  <option value="Class 4">Class 4</option>
+                  <option value="Class 5">Class 5</option>
+                  <option value="Class 6">Class 6</option>
+                  <option value="Class 7">Class 7</option>
+                  <option value="Class 8">Class 8</option>
+                  <option value="Class 9">Class 9</option>
+                  <option value="Class 10">Class 10</option>
                 </select>
               </div>
-              <span class="font-body text-label-sm text-light-on-surface-variant">Students open /student with Reg # • Parents open /parent with CNIC</span>
+              <span class="font-body text-label-sm text-light-on-surface-variant">Register student with Reg # (Student login) &amp; Father/Mother CNIC (Parent login)</span>
             </div>
             <div class="grid grid-cols-12 gap-gutter-sm items-end">
               <div class="col-span-3 flex flex-col gap-gutter-xs">
-                <label for="new-student-name" class="font-body text-label-sm text-light-on-surface-variant">Student Name</label>
+                <label for="new-student-name" class="font-body text-label-sm text-light-on-surface-variant">Student Name *</label>
                 <input id="new-student-name" type="text" placeholder="e.g. Sara Ali" class="w-full rounded border border-light-outline-variant bg-light-surface-container-lowest px-3 py-1.5 font-body text-body-md text-light-on-surface">
               </div>
-              <div class="col-span-2 flex flex-col gap-gutter-xs">
-                <label for="new-student-reg" class="font-body text-label-sm text-light-on-surface-variant">Registration #</label>
+              <div class="col-span-3 flex flex-col gap-gutter-xs">
+                <label for="new-student-reg" class="font-body text-label-sm text-light-on-surface-variant">Registration # *</label>
                 <input id="new-student-reg" type="text" placeholder="e.g. REG-1005" class="w-full rounded border border-light-outline-variant bg-light-surface-container-lowest px-3 py-1.5 font-mono text-mono-md text-light-on-surface">
               </div>
-              <div class="col-span-1 flex flex-col gap-gutter-xs">
+              <div class="col-span-2 flex flex-col gap-gutter-xs">
                 <label for="new-student-roll" class="font-body text-label-sm text-light-on-surface-variant">Roll #</label>
-                <input id="new-student-roll" type="text" placeholder="#33" class="w-full rounded border border-light-outline-variant bg-light-surface-container-lowest px-3 py-1.5 font-mono text-mono-md text-light-on-surface">
+                <input id="new-student-roll" type="text" placeholder="e.g. #33" class="w-full rounded border border-light-outline-variant bg-light-surface-container-lowest px-3 py-1.5 font-mono text-mono-md text-light-on-surface">
               </div>
-              <div class="col-span-2 flex flex-col gap-gutter-xs">
-                <label for="new-student-parent" class="font-body text-label-sm text-light-on-surface-variant">Parent Name</label>
-                <input id="new-student-parent" type="text" placeholder="e.g. Kamran Ali" class="w-full rounded border border-light-outline-variant bg-light-surface-container-lowest px-3 py-1.5 font-body text-body-md text-light-on-surface">
+              <div class="col-span-4 flex flex-col gap-gutter-xs">
+                <label for="new-student-phone" class="font-body text-label-sm text-light-on-surface-variant">Phone Number</label>
+                <input id="new-student-phone" type="tel" placeholder="e.g. 0300-1234567" class="w-full rounded border border-light-outline-variant bg-light-surface-container-lowest px-3 py-1.5 font-mono text-mono-md text-light-on-surface">
               </div>
-              <div class="col-span-2 flex flex-col gap-gutter-xs">
-                <label for="new-student-cnic" class="font-body text-label-sm text-light-on-surface-variant">Parent CNIC</label>
-                <input id="new-student-cnic" type="text" placeholder="61101-1234567-1" class="w-full rounded border border-light-outline-variant bg-light-surface-container-lowest px-3 py-1.5 font-mono text-mono-md text-light-on-surface">
+              <div class="col-span-3 flex flex-col gap-gutter-xs">
+                <label for="new-student-father" class="font-body text-label-sm text-light-on-surface-variant">Father Name</label>
+                <input id="new-student-father" type="text" placeholder="e.g. Kamran Ali" class="w-full rounded border border-light-outline-variant bg-light-surface-container-lowest px-3 py-1.5 font-body text-body-md text-light-on-surface">
               </div>
-              <div class="col-span-2">
-                <button id="add-student-btn" type="button" class="w-full px-3 py-2 rounded bg-light-primary text-light-on-primary font-body text-label-sm hover:bg-light-primary-container">+ Add Student</button>
+              <div class="col-span-3 flex flex-col gap-gutter-xs">
+                <label for="new-student-father-cnic" class="font-body text-label-sm text-light-on-surface-variant">Father CNIC (ID #)</label>
+                <input id="new-student-father-cnic" type="text" placeholder="61101-1234567-1" class="w-full rounded border border-light-outline-variant bg-light-surface-container-lowest px-3 py-1.5 font-mono text-mono-md text-light-on-surface">
+              </div>
+              <div class="col-span-3 flex flex-col gap-gutter-xs">
+                <label for="new-student-mother" class="font-body text-label-sm text-light-on-surface-variant">Mother Name</label>
+                <input id="new-student-mother" type="text" placeholder="e.g. Sadia Kamran" class="w-full rounded border border-light-outline-variant bg-light-surface-container-lowest px-3 py-1.5 font-body text-body-md text-light-on-surface">
+              </div>
+              <div class="col-span-3 flex flex-col gap-gutter-xs">
+                <label for="new-student-mother-cnic" class="font-body text-label-sm text-light-on-surface-variant">Mother CNIC (ID #)</label>
+                <input id="new-student-mother-cnic" type="text" placeholder="61101-7654321-2" class="w-full rounded border border-light-outline-variant bg-light-surface-container-lowest px-3 py-1.5 font-mono text-mono-md text-light-on-surface">
+              </div>
+              <div class="col-span-12 flex justify-end pt-1">
+                <button id="add-student-btn" type="button" class="px-5 py-2 rounded bg-light-primary text-light-on-primary font-body text-label-sm hover:bg-light-primary-container">+ Add Student</button>
               </div>
             </div>
           </div>

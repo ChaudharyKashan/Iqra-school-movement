@@ -55,7 +55,7 @@
     },
     "Student": {
       "title": "Student",
-      "description": "Staff-only student roster record including registration number and parent CNIC.",
+      "description": "Staff-only student roster record including registration number, father/mother names and CNICs, and phone number.",
       "type": "object",
       "properties": {
         "name": { "type": "string", "minLength": 1, "maxLength": 100 },
@@ -63,16 +63,23 @@
         "regKey": { "type": "string", "pattern": "^[A-Z0-9_\\-]+$", "maxLength": 40 },
         "roll": { "type": "string", "minLength": 1, "maxLength": 20 },
         "className": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "fatherName": { "type": "string", "maxLength": 100 },
+        "motherName": { "type": "string", "maxLength": 100 },
         "parentName": { "type": "string", "maxLength": 100 },
+        "fatherCnic": { "type": "string", "maxLength": 20 },
+        "fatherCnicKey": { "type": "string", "maxLength": 20 },
+        "motherCnic": { "type": "string", "maxLength": 20 },
+        "motherCnicKey": { "type": "string", "maxLength": 20 },
         "parentCnic": { "type": "string", "maxLength": 20 },
         "cnicKey": { "type": "string", "maxLength": 20 },
+        "phone": { "type": "string", "maxLength": 30 },
         "userId": { "type": "string", "maxLength": 128 },
         "parentId": { "type": "string", "maxLength": 128 },
         "createdBy": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
-      "required": ["name", "regNo", "regKey", "roll", "className", "parentName", "parentCnic", "cnicKey", "userId", "parentId", "createdBy", "createdAt", "updatedAt"]
+      "required": ["name", "regNo", "regKey", "roll", "className", "fatherName", "motherName", "parentName", "fatherCnic", "fatherCnicKey", "motherCnic", "motherCnicKey", "parentCnic", "cnicKey", "phone", "userId", "parentId", "createdBy", "createdAt", "updatedAt"]
     },
     "StudentLookup": {
       "title": "StudentLookup",

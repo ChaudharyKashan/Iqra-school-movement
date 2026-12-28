@@ -83,9 +83,16 @@ service cloud.firestore {
         isValidRegKey(data.regKey) &&
         data.roll is string && data.roll.size() >= 1 && data.roll.size() <= 20 &&
         data.className is string && data.className.size() >= 1 && data.className.size() <= 40 &&
+        data.fatherName is string && data.fatherName.size() <= 100 &&
+        data.motherName is string && data.motherName.size() <= 100 &&
         data.parentName is string && data.parentName.size() <= 100 &&
+        data.fatherCnic is string && data.fatherCnic.size() <= 20 &&
+        isValidOptCnicKey(data.fatherCnicKey) &&
+        data.motherCnic is string && data.motherCnic.size() <= 20 &&
+        isValidOptCnicKey(data.motherCnicKey) &&
         data.parentCnic is string && data.parentCnic.size() <= 20 &&
         isValidOptCnicKey(data.cnicKey) &&
+        data.phone is string && data.phone.size() <= 30 &&
         isValidOptId(data.userId) &&
         isValidOptId(data.parentId) &&
         data.createdBy is string && isValidId(data.createdBy) &&
@@ -293,19 +300,19 @@ service cloud.firestore {
       allow delete: if isAdmin() && isValidId(uid) && uid != request.auth.uid;
     }
 
-    // 5. Staff-only students roster (contains parent CNIC)
+    // 5. Staff-only students roster (contains father/mother CNICs and phone)
     match /students/{studentId} {
       allow get: if isStaff() && isValidId(studentId);
       allow list: if isStaff();
       allow create: if isStaff() && isValidId(studentId) && isValidStudent(incoming()) &&
-        incoming().keys().hasAll(['name', 'regNo', 'regKey', 'roll', 'className', 'parentName', 'parentCnic', 'cnicKey', 'userId', 'parentId', 'createdBy', 'createdAt', 'updatedAt']) &&
-        incoming().keys().hasOnly(['name', 'regNo', 'regKey', 'roll', 'className', 'parentName', 'parentCnic', 'cnicKey', 'userId', 'parentId', 'createdBy', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasAll(['name', 'regNo', 'regKey', 'roll', 'className', 'fatherName', 'motherName', 'parentName', 'fatherCnic', 'fatherCnicKey', 'motherCnic', 'motherCnicKey', 'parentCnic', 'cnicKey', 'phone', 'userId', 'parentId', 'createdBy', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['name', 'regNo', 'regKey', 'roll', 'className', 'fatherName', 'motherName', 'parentName', 'fatherCnic', 'fatherCnicKey', 'motherCnic', 'motherCnicKey', 'parentCnic', 'cnicKey', 'phone', 'userId', 'parentId', 'createdBy', 'createdAt', 'updatedAt']) &&
         incoming().createdBy == request.auth.uid &&
         incoming().createdAt == request.time;
       allow update: if isStaff() && isValidId(studentId) && isValidStudent(incoming()) &&
         incoming().createdBy == existing().createdBy &&
         incoming().createdAt == existing().createdAt &&
-        incoming().diff(existing()).affectedKeys().hasOnly(['name', 'regNo', 'regKey', 'roll', 'className', 'parentName', 'parentCnic', 'cnicKey', 'userId', 'parentId', 'updatedAt']);
+        incoming().diff(existing()).affectedKeys().hasOnly(['name', 'regNo', 'regKey', 'roll', 'className', 'fatherName', 'motherName', 'parentName', 'fatherCnic', 'fatherCnicKey', 'motherCnic', 'motherCnicKey', 'parentCnic', 'cnicKey', 'phone', 'userId', 'parentId', 'updatedAt']);
       allow delete: if isAdmin() && isValidId(studentId);
     }
 
@@ -370,7 +377,7 @@ service cloud.firestore {
       allow delete: if isStaff() && isValidId(reqId);
     }
 
-    // 10. Parent messages verified against exact parent CNIC key
+    // 10. Parent messages verified against exact father or mother CNIC key
     match /portal_messages/{msgId} {
       allow get: if isStaff() && isValidId(msgId);
       allow list: if isStaff();
@@ -379,8 +386,11 @@ service cloud.firestore {
         incoming().keys().hasOnly(['studentId', 'cnicKey', 'senderName', 'body', 'synced', 'createdAt']) &&
         incoming().createdAt == request.time &&
         incoming().synced == false &&
-        exists(/databases/$(database)/documents/students/$(incoming().studentId)) &&
-        incoming().cnicKey == get(/databases/$(database)/documents/students/$(incoming().studentId)).data.cnicKey;
+        exists(/databases/$(database)/documents/students/$(incoming().studentId)) && (
+          incoming().cnicKey == get(/databases/$(database)/documents/students/$(incoming().studentId)).data.get('fatherCnicKey', '') ||
+          incoming().cnicKey == get(/databases/$(database)/documents/students/$(incoming().studentId)).data.get('motherCnicKey', '') ||
+          incoming().cnicKey == get(/databases/$(database)/documents/students/$(incoming().studentId)).data.get('cnicKey', '')
+        );
       allow update: if isStaff() && isValidId(msgId) && isValidPortalMessage(incoming()) &&
         incoming().studentId == existing().studentId &&
         incoming().cnicKey == existing().cnicKey &&

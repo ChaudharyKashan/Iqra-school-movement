@@ -32,16 +32,18 @@ const DEFAULT_PRINCIPAL = {
   principalPhone: '+923095149071',
 };
 const CLASSES = [
-  'Class 1-A',
-  'Class 2-A',
-  'Class 3-A',
-  'Class 4-A',
-  'Class 5-A',
-  'Class 6-A',
-  'Class 7-A',
-  'Class 8-A',
-  'Class 9-A',
-  'Class 10-A',
+  'Nursery',
+  'Prep',
+  'Class 1',
+  'Class 2',
+  'Class 3',
+  'Class 4',
+  'Class 5',
+  'Class 6',
+  'Class 7',
+  'Class 8',
+  'Class 9',
+  'Class 10',
 ];
 
 const OperationType = {
@@ -295,31 +297,15 @@ if (isPublic) {
 // =========================================================================
 // SHARED PORTAL CHROME (Top bar + Overlay)
 // =========================================================================
-function createPortalBar(logoutLabel, onLogout, showAdminLinks = false) {
+function createPortalBar(logoutLabel, onLogout) {
   if ($('iqra-portal-bar')) return;
   const bar = document.createElement('div');
   bar.id = 'iqra-portal-bar';
   bar.className =
     'bg-[#003733] text-white text-xs sm:text-sm px-3 sm:px-6 py-2 flex flex-wrap items-center justify-between gap-2 border-b border-teal-900';
-  const linkCls = (active) =>
-    `px-2.5 py-1 rounded transition-colors ${
-      active
-        ? 'bg-teal-500 text-white font-semibold'
-        : 'text-teal-100 hover:bg-teal-800 hover:text-white'
-    }`;
   bar.innerHTML = `
     <nav class="flex flex-wrap items-center gap-1" aria-label="Portal Navigation">
-      <a href="${portalHref('home')}" class="${linkCls(false)}">&larr; Home</a>
-      ${
-        showAdminLinks
-          ? `<span id="iqra-admin-links" hidden class="flex flex-wrap items-center gap-1">
-              <a href="${portalHref('student')}" class="${linkCls(isStudentPage)}">Student</a>
-              <a href="${portalHref('parents')}" class="${linkCls(isParentsPage)}">Parents</a>
-              <a href="${portalHref('teacher')}" class="${linkCls(isTeacherPage)}">Teacher</a>
-              <a href="${portalHref('super')}" class="${linkCls(isSuperPage)}">Super Admin</a>
-            </span>`
-          : ''
-      }
+      <a href="${portalHref('home')}" class="px-2.5 py-1 rounded transition-colors text-teal-100 hover:bg-teal-800 hover:text-white">&larr; Home</a>
     </nav>
     <div class="flex items-center gap-2">
       <span id="iqra-bar-user" class="text-teal-100 hidden sm:inline"></span>
@@ -393,7 +379,7 @@ if (isStudentPage) {
             <label for="iqra-reg-input" class="text-xs font-semibold text-[#3E4947]">Registration Number</label>
             <input id="iqra-reg-input" type="text" required placeholder="e.g. REG-1001" class="w-full rounded-lg border border-[#BDC9C6] bg-[#F7FAF8] px-3.5 py-2.5 font-mono text-sm uppercase focus:border-[#005C55] focus:ring-1 focus:ring-[#005C55]">
           </div>
-          <button type="submit" class="w-full py-2.5 px-4 rounded-lg bg-[#005C55] text-white font-semibold hover:bg-[#0F766E]">Open My Portal</button>
+          <button type="submit" class="w-full py-2.5 px-4 rounded-lg bg-[#005C55] text-white font-semibold hover:bg-[#0F766E]">Continue</button>
         </form>
         <a href="/" class="text-center text-sm text-[#005C55] hover:underline pt-1">&larr; Back to School Website</a>
       </div>
@@ -635,14 +621,14 @@ if (isParentsPage) {
             <p class="text-xs text-[#005C55] font-medium">Iqra School Movement</p>
           </div>
         </div>
-        <p class="text-sm text-[#3E4947]">Enter your <strong>13-digit CNIC Number</strong> (with or without dashes) to view your child’s attendance, teacher remarks, and send messages.</p>
+        <p class="text-sm text-[#3E4947]">Enter <strong>Father’s or Mother’s 13-digit CNIC Number</strong> (with or without dashes) to view your child’s attendance, teacher remarks, and send messages.</p>
         ${errorMsg ? `<div class="rounded-lg border border-red-200 bg-red-50 text-red-800 text-sm p-3">${esc(errorMsg)}</div>` : ''}
         <form id="iqra-cnic-form" class="flex flex-col gap-3">
           <div class="flex flex-col gap-1">
-            <label for="iqra-cnic-input" class="text-xs font-semibold text-[#3E4947]">Parent CNIC</label>
+            <label for="iqra-cnic-input" class="text-xs font-semibold text-[#3E4947]">Father or Mother CNIC</label>
             <input id="iqra-cnic-input" type="text" required placeholder="e.g. 61101-1234567-1" class="w-full rounded-lg border border-[#BDC9C6] bg-[#F7FAF8] px-3.5 py-2.5 font-mono text-sm focus:border-[#005C55] focus:ring-1 focus:ring-[#005C55]">
           </div>
-          <button type="submit" class="w-full py-2.5 px-4 rounded-lg bg-[#005C55] text-white font-semibold hover:bg-[#0F766E]">Open Parents Portal</button>
+          <button type="submit" class="w-full py-2.5 px-4 rounded-lg bg-[#005C55] text-white font-semibold hover:bg-[#0F766E]">Continue</button>
         </form>
         <a href="/" class="text-center text-sm text-[#005C55] hover:underline pt-1">&larr; Back to School Website</a>
       </div>
@@ -888,6 +874,7 @@ if (isTeacherPage || isSuperPage) {
   let currentUser = null;
   let me = null;
   let selectedClass = 'ALL';
+  let superStudentClassFilter = 'ALL';
   let selectedStudentId = null;
   let activeFacultyFilter = 'all';
   let activeSuperTab = 'teachers';
@@ -909,7 +896,7 @@ if (isTeacherPage || isSuperPage) {
   createPortalBar('Sign Out', async () => {
     await signOut(auth);
     location.href = '/';
-  }, true);
+  });
 
   function showStaffLogin(errorMsg = '', pendingMode = false) {
     const veil = getVeil();
@@ -1212,10 +1199,22 @@ if (isTeacherPage || isSuperPage) {
     return { present, absent, total, rate };
   };
 
+  function getAllClassOptions() {
+    const extras = [...new Set(state.students.map((s) => s.className).filter((c) => c && !CLASSES.includes(c)))];
+    return [...CLASSES, ...extras];
+  }
+
+  function renderClassSelectOptions(el, selectedVal, includeAll = true) {
+    if (!el) return;
+    const opts = getAllClassOptions();
+    el.innerHTML =
+      (includeAll ? `<option value="ALL" ${selectedVal === 'ALL' ? 'selected' : ''}>All Classes</option>` : '') +
+      opts.map((c) => `<option value="${esc(c)}" ${c === selectedVal ? 'selected' : ''}>${esc(c)}</option>`).join('');
+  }
+
   function renderPortal() {
     setText('iqra-bar-user', `${me.fullName} • ${me.role.toUpperCase()}`);
     if ($('iqra-bar-logout')) $('iqra-bar-logout').hidden = false;
-    if ($('iqra-admin-links')) $('iqra-admin-links').hidden = me.role !== 'admin';
     applyPrincipalToDOM();
 
     if (isTeacherPage) renderTeacher();
@@ -1232,8 +1231,8 @@ if (isTeacherPage || isSuperPage) {
       $('m-name-input').value = me.fullName;
     }
 
-    if ($('teacher-class-select')) $('teacher-class-select').value = selectedClass;
-    if ($('m-teacher-class-select')) $('m-teacher-class-select').value = selectedClass;
+    renderClassSelectOptions($('teacher-class-select'), selectedClass, true);
+    renderClassSelectOptions($('m-teacher-class-select'), selectedClass, true);
 
     // Self attendance status & lock
     const selfRec = state.staffAttendance.find((x) => x.teacherId === me.uid && x.day === today);
@@ -1358,10 +1357,15 @@ if (isTeacherPage || isSuperPage) {
     if (sel) {
       selectedStudentId = sel.id;
       const st = attStats(sel.id);
+      const fatherDisp = sel.fatherName || sel.parentName || '—';
+      const motherDisp = sel.motherName || '—';
+      const fCnicDisp = sel.fatherCnic || sel.parentCnic || '—';
+      const mCnicDisp = sel.motherCnic || '—';
+      const phoneDisp = sel.phone || '—';
       setText('detail-student-name', `${sel.name} (${sel.roll})`);
       setText(
         'detail-parent-name',
-        `Class: ${sel.className} • Reg: ${sel.regNo || '—'} • Parent: ${sel.parentName || '—'}${sel.parentCnic ? ` • CNIC: ${sel.parentCnic}` : ''}`
+        `Class: ${sel.className} • Reg: ${sel.regNo || '—'} • Phone: ${phoneDisp} • Father: ${fatherDisp} (${fCnicDisp}) • Mother: ${motherDisp} (${mCnicDisp})`
       );
       setText('detail-present', String(st.present));
       setText('detail-absent', String(st.absent));
@@ -1586,73 +1590,115 @@ if (isTeacherPage || isSuperPage) {
         </div>
       `;
     } else if (activeSuperTab === 'students') {
-      tabBody = state.students.length
-        ? `
-        <div class="overflow-x-auto">
-          <table class="w-full text-left border-collapse text-sm">
-            <thead>
-              <tr class="border-b border-light-outline-variant text-light-on-surface-variant uppercase text-xs">
-                <th class="py-2.5 px-3">Student</th>
-                <th class="py-2.5 px-3">Class</th>
-                <th class="py-2.5 px-3">Roll #</th>
-                <th class="py-2.5 px-3">Registration # (/student)</th>
-                <th class="py-2.5 px-3">Parent CNIC (/parent)</th>
-              </tr>
-            </thead>
-            <tbody class="divide-y divide-light-outline-variant">
-              ${state.students
-                .map(
-                  (s) => `
-                <tr>
-                  <td class="py-2.5 px-3 font-medium">${esc(s.name)}</td>
-                  <td class="py-2.5 px-3">${esc(s.className)}</td>
-                  <td class="py-2.5 px-3 font-mono text-xs">${esc(s.roll)}</td>
-                  <td class="py-2.5 px-3 font-mono text-xs font-semibold text-light-primary">${esc(s.regNo || '—')}</td>
-                  <td class="py-2.5 px-3 font-mono text-xs text-light-on-surface-variant">${esc(s.parentCnic || '—')}</td>
-                </tr>
-              `
-                )
-                .join('')}
-            </tbody>
-          </table>
+      const classOpts = getAllClassOptions();
+      const filteredStudents =
+        superStudentClassFilter === 'ALL'
+          ? state.students
+          : state.students.filter((s) => s.className === superStudentClassFilter);
+      tabBody = `
+        <div class="flex flex-wrap items-center justify-between gap-2 pb-3 mb-3 border-b border-light-outline-variant">
+          <div class="flex items-center gap-2">
+            <label for="sa-student-class-filter" class="text-xs font-semibold text-light-on-surface">Filter by Class:</label>
+            <select id="sa-student-class-filter" class="rounded border border-light-outline-variant bg-light-surface px-3 py-1.5 text-sm">
+              <option value="ALL" ${superStudentClassFilter === 'ALL' ? 'selected' : ''}>All Classes</option>
+              ${classOpts.map((c) => `<option value="${esc(c)}" ${c === superStudentClassFilter ? 'selected' : ''}>${esc(c)}</option>`).join('')}
+            </select>
+          </div>
+          <span class="text-xs text-light-on-surface-variant">Showing <strong>${filteredStudents.length}</strong> of <strong>${state.students.length}</strong> students</span>
         </div>
-      `
-        : `<p class="text-sm text-light-on-surface-variant">No students added yet. Use the <strong>Add Student / Setup</strong> tab to add students or load sample records.</p>`;
+        ${
+          filteredStudents.length
+            ? `
+          <div class="overflow-x-auto">
+            <table class="w-full text-left border-collapse text-sm">
+              <thead>
+                <tr class="border-b border-light-outline-variant text-light-on-surface-variant uppercase text-xs">
+                  <th class="py-2.5 px-3">Class</th>
+                  <th class="py-2.5 px-3">Student &amp; Roll #</th>
+                  <th class="py-2.5 px-3">Registration #</th>
+                  <th class="py-2.5 px-3">Father Name &amp; CNIC</th>
+                  <th class="py-2.5 px-3">Mother Name &amp; CNIC</th>
+                  <th class="py-2.5 px-3">Phone #</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-light-outline-variant">
+                ${filteredStudents
+                  .map(
+                    (s) => `
+                  <tr>
+                    <td class="py-2.5 px-3 font-medium whitespace-nowrap">${esc(s.className)}</td>
+                    <td class="py-2.5 px-3">
+                      <span class="font-medium text-light-on-surface">${esc(s.name)}</span><br>
+                      <span class="font-mono text-xs text-light-on-surface-variant">${esc(s.roll)}</span>
+                    </td>
+                    <td class="py-2.5 px-3 font-mono text-xs font-semibold text-light-primary whitespace-nowrap">${esc(s.regNo || '—')}</td>
+                    <td class="py-2.5 px-3">
+                      <span class="text-light-on-surface">${esc(s.fatherName || s.parentName || '—')}</span><br>
+                      <span class="font-mono text-xs text-light-on-surface-variant">${esc(s.fatherCnic || s.parentCnic || '—')}</span>
+                    </td>
+                    <td class="py-2.5 px-3">
+                      <span class="text-light-on-surface">${esc(s.motherName || '—')}</span><br>
+                      <span class="font-mono text-xs text-light-on-surface-variant">${esc(s.motherCnic || '—')}</span>
+                    </td>
+                    <td class="py-2.5 px-3 font-mono text-xs text-light-on-surface-variant whitespace-nowrap">${esc(s.phone || '—')}</td>
+                  </tr>
+                `
+                  )
+                  .join('')}
+              </tbody>
+            </table>
+          </div>
+        `
+            : `<p class="text-sm text-light-on-surface-variant">No students found in <strong>${esc(superStudentClassFilter === 'ALL' ? 'any class' : superStudentClassFilter)}</strong>. Teachers or admins can add students in the <strong>Add Student / Setup</strong> tab.</p>`
+        }
+      `;
     } else {
       tabBody = `
         <div class="grid grid-cols-1 md:grid-cols-12 gap-3 items-end">
-          <div class="md:col-span-2 flex flex-col gap-1">
-            <label for="sa-new-stu-class" class="text-xs text-light-on-surface-variant">Class</label>
+          <div class="md:col-span-3 flex flex-col gap-1">
+            <label for="sa-new-stu-class" class="text-xs text-light-on-surface-variant">Class *</label>
             <select id="sa-new-stu-class" class="rounded border border-light-outline-variant bg-light-surface px-2.5 py-2 text-sm">
-              ${CLASSES.map((c) => `<option value="${c}" ${c === 'Class 9-A' ? 'selected' : ''}>${c}</option>`).join('')}
+              ${CLASSES.map((c) => `<option value="${c}">${c}</option>`).join('')}
             </select>
           </div>
-          <div class="md:col-span-2 flex flex-col gap-1">
-            <label for="sa-new-stu-name" class="text-xs text-light-on-surface-variant">Student Name</label>
+          <div class="md:col-span-3 flex flex-col gap-1">
+            <label for="sa-new-stu-name" class="text-xs text-light-on-surface-variant">Student Name *</label>
             <input id="sa-new-stu-name" type="text" placeholder="Ayesha Khan" class="rounded border border-light-outline-variant bg-light-surface px-3 py-2 text-sm">
           </div>
           <div class="md:col-span-2 flex flex-col gap-1">
-            <label for="sa-new-stu-reg" class="text-xs text-light-on-surface-variant">Registration #</label>
+            <label for="sa-new-stu-reg" class="text-xs text-light-on-surface-variant">Registration # *</label>
             <input id="sa-new-stu-reg" type="text" placeholder="REG-1005" class="rounded border border-light-outline-variant bg-light-surface px-3 py-2 text-sm font-mono">
           </div>
-          <div class="md:col-span-1 flex flex-col gap-1">
+          <div class="md:col-span-2 flex flex-col gap-1">
             <label for="sa-new-stu-roll" class="text-xs text-light-on-surface-variant">Roll #</label>
             <input id="sa-new-stu-roll" type="text" placeholder="#14" class="rounded border border-light-outline-variant bg-light-surface px-3 py-2 text-sm font-mono">
           </div>
           <div class="md:col-span-2 flex flex-col gap-1">
-            <label for="sa-new-stu-parent" class="text-xs text-light-on-surface-variant">Parent Name</label>
-            <input id="sa-new-stu-parent" type="text" placeholder="Tariq Mahmood" class="rounded border border-light-outline-variant bg-light-surface px-3 py-2 text-sm">
+            <label for="sa-new-stu-phone" class="text-xs text-light-on-surface-variant">Phone Number</label>
+            <input id="sa-new-stu-phone" type="tel" placeholder="0300-1234567" class="rounded border border-light-outline-variant bg-light-surface px-3 py-2 text-sm font-mono">
           </div>
-          <div class="md:col-span-2 flex flex-col gap-1">
-            <label for="sa-new-stu-cnic" class="text-xs text-light-on-surface-variant">Parent CNIC</label>
-            <input id="sa-new-stu-cnic" type="text" placeholder="61101-1234567-1" class="rounded border border-light-outline-variant bg-light-surface px-3 py-2 text-sm font-mono">
+          <div class="md:col-span-3 flex flex-col gap-1">
+            <label for="sa-new-stu-father" class="text-xs text-light-on-surface-variant">Father Name</label>
+            <input id="sa-new-stu-father" type="text" placeholder="Tariq Mahmood" class="rounded border border-light-outline-variant bg-light-surface px-3 py-2 text-sm">
           </div>
-          <div class="md:col-span-1">
-            <button id="sa-add-student-btn" type="button" class="w-full py-2 px-2 rounded bg-light-primary text-light-on-primary font-body text-label-sm">+ Add</button>
+          <div class="md:col-span-3 flex flex-col gap-1">
+            <label for="sa-new-stu-father-cnic" class="text-xs text-light-on-surface-variant">Father CNIC (ID #)</label>
+            <input id="sa-new-stu-father-cnic" type="text" placeholder="61101-1234567-1" class="rounded border border-light-outline-variant bg-light-surface px-3 py-2 text-sm font-mono">
+          </div>
+          <div class="md:col-span-3 flex flex-col gap-1">
+            <label for="sa-new-stu-mother" class="text-xs text-light-on-surface-variant">Mother Name</label>
+            <input id="sa-new-stu-mother" type="text" placeholder="Sadia Tariq" class="rounded border border-light-outline-variant bg-light-surface px-3 py-2 text-sm">
+          </div>
+          <div class="md:col-span-3 flex flex-col gap-1">
+            <label for="sa-new-stu-mother-cnic" class="text-xs text-light-on-surface-variant">Mother CNIC (ID #)</label>
+            <input id="sa-new-stu-mother-cnic" type="text" placeholder="61101-7654321-2" class="rounded border border-light-outline-variant bg-light-surface px-3 py-2 text-sm font-mono">
+          </div>
+          <div class="md:col-span-12 flex justify-end">
+            <button id="sa-add-student-btn" type="button" class="py-2 px-5 rounded bg-light-primary text-light-on-primary font-body text-label-sm">+ Add Student</button>
           </div>
         </div>
-        <div class="pt-3 border-t border-light-outline-variant flex flex-wrap items-center justify-between gap-2">
-          <p class="text-xs text-light-on-surface-variant">Load starter sample records (4 students with Reg # like <b>REG-1001</b> and Parent CNIC like <b>61101-1234567-1</b>) to test Student and Parent portals immediately.</p>
+        <div class="pt-3 mt-3 border-t border-light-outline-variant flex flex-wrap items-center justify-between gap-2">
+          <p class="text-xs text-light-on-surface-variant">Load starter sample records (4 students across Nursery, Class 1, Class 5, Class 9 with Reg # like <b>REG-1001</b> and Father/Mother CNICs).</p>
           <button id="sa-seed-btn" type="button" class="px-4 py-2 rounded border border-light-primary text-light-primary font-body text-label-sm hover:bg-light-surface-container-low">Load Sample School Data</button>
         </div>
       `;
@@ -1662,11 +1708,11 @@ if (isTeacherPage || isSuperPage) {
       <div class="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 class="font-headline text-headline-md text-light-on-surface">Staff Roles &amp; Student Directory</h2>
-          <p class="font-body text-body-md text-light-on-surface-variant">Manage teacher access, view Registration Numbers for /student, and Parent CNICs for /parent.</p>
+          <p class="font-body text-body-md text-light-on-surface-variant">Manage teacher access, filter students by class (Nursery–Class 10), and review Registration Numbers, Father/Mother CNICs, and phone numbers.</p>
         </div>
         <div class="flex flex-wrap gap-2">
           ${tabBtn('teachers', 'Staff Roles')}
-          ${tabBtn('students', 'Students & Login IDs')}
+          ${tabBtn('students', 'Students Directory')}
           ${tabBtn('setup', 'Add Student / Setup')}
         </div>
       </div>
@@ -1675,26 +1721,67 @@ if (isTeacherPage || isSuperPage) {
   }
 
   // ---------------- STAFF MUTATIONS ----------------
-  async function addStudentRecord({ name, regNo, roll, className, parentName, parentCnic }) {
+  async function upsertParentLookup(cnicKey, parentName, studentId) {
+    if (cnicKey.length !== 13) return;
+    const pRef = doc(db, 'parent_lookup', cnicKey);
+    const pSnap = await getDoc(pRef);
+    if (pSnap.exists()) {
+      await updateDoc(pRef, {
+        parentName: parentName || pSnap.data().parentName || 'Parent',
+        studentIds: arrayUnion(studentId),
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      await setDoc(pRef, {
+        cnicKey,
+        parentName: parentName || 'Parent',
+        studentIds: [studentId],
+        updatedAt: serverTimestamp(),
+      });
+    }
+  }
+
+  async function addStudentRecord({
+    name,
+    regNo,
+    roll,
+    className,
+    fatherName,
+    motherName,
+    fatherCnic,
+    motherCnic,
+    phone,
+  }) {
     const cleanName = clamp(name, 100);
     const cleanRegNo = clamp(regNo, 40).toUpperCase();
     const regKey = normalizeRegKey(cleanRegNo);
-    const cleanRoll = clamp(roll, 20);
-    const cleanClass = clamp(className || 'Class 9-A', 40);
-    const cleanParent = clamp(parentName, 100);
-    const cnicKey = normalizeCnicKey(parentCnic);
-    const displayCnic = cnicKey.length === 13 ? formatCnicDisplay(cnicKey) : '';
+    const cleanRoll = clamp(roll || cleanRegNo, 20);
+    const cleanClass = clamp(className || 'ALL', 40);
+    const cleanFather = clamp(fatherName, 100);
+    const cleanMother = clamp(motherName, 100);
+    const cleanParent = cleanFather || cleanMother || '';
+    const fatherCnicKey = normalizeCnicKey(fatherCnic);
+    const motherCnicKey = normalizeCnicKey(motherCnic);
+    const displayFatherCnic = fatherCnicKey.length === 13 ? formatCnicDisplay(fatherCnicKey) : '';
+    const displayMotherCnic = motherCnicKey.length === 13 ? formatCnicDisplay(motherCnicKey) : '';
+    const primaryCnicKey = fatherCnicKey || motherCnicKey || '';
+    const primaryCnicDisplay = displayFatherCnic || displayMotherCnic || '';
+    const cleanPhone = clamp(phone, 30);
 
-    if (!cleanName || !regKey || !cleanRoll) {
-      toast('Enter Student Name, Registration #, and Roll #.', 'error');
+    if (!cleanName || !regKey) {
+      toast('Enter Student Name and Registration #.', 'error');
       return false;
     }
-    if (parentCnic && cnicKey.length !== 13) {
-      toast('Parent CNIC must be 13 digits (e.g. 61101-1234567-1).', 'error');
+    if (fatherCnic && fatherCnicKey.length !== 13) {
+      toast('Father CNIC must be 13 digits (e.g. 61101-1234567-1).', 'error');
+      return false;
+    }
+    if (motherCnic && motherCnicKey.length !== 13) {
+      toast('Mother CNIC must be 13 digits (e.g. 61101-7654321-2).', 'error');
       return false;
     }
     if (cleanClass === 'ALL') {
-      toast('Please choose a specific class before adding a student.', 'error');
+      toast('Please choose a specific class (Nursery–Class 10) before adding a student.', 'error');
       return false;
     }
 
@@ -1712,9 +1799,16 @@ if (isTeacherPage || isSuperPage) {
         regKey,
         roll: cleanRoll,
         className: cleanClass,
+        fatherName: cleanFather,
+        motherName: cleanMother,
         parentName: cleanParent,
-        parentCnic: displayCnic,
-        cnicKey,
+        fatherCnic: displayFatherCnic,
+        fatherCnicKey,
+        motherCnic: displayMotherCnic,
+        motherCnicKey,
+        parentCnic: primaryCnicDisplay,
+        cnicKey: primaryCnicKey,
+        phone: cleanPhone,
         userId: '',
         parentId: '',
         createdBy: me.uid,
@@ -1729,12 +1823,19 @@ if (isTeacherPage || isSuperPage) {
         regKey,
         roll: cleanRoll,
         className: cleanClass,
+        fatherName: cleanFather,
+        motherName: cleanMother,
         parentName: cleanParent,
-        parentCnic: displayCnic,
-        cnicKey,
+        fatherCnic: displayFatherCnic,
+        fatherCnicKey,
+        motherCnic: displayMotherCnic,
+        motherCnicKey,
+        parentCnic: primaryCnicDisplay,
+        cnicKey: primaryCnicKey,
+        phone: cleanPhone,
       };
 
-      // Write student lookup doc (for /student)
+      // Write student lookup doc (for /student login via Registration #)
       await setDoc(doc(db, 'student_lookup', regKey), {
         studentId: stuRef.id,
         regNo: cleanRegNo,
@@ -1744,24 +1845,12 @@ if (isTeacherPage || isSuperPage) {
         updatedAt: serverTimestamp(),
       });
 
-      // Write / update parent lookup doc (for /parent)
-      if (cnicKey.length === 13) {
-        const pRef = doc(db, 'parent_lookup', cnicKey);
-        const pSnap = await getDoc(pRef);
-        if (pSnap.exists()) {
-          await updateDoc(pRef, {
-            parentName: cleanParent || pSnap.data().parentName || 'Parent',
-            studentIds: arrayUnion(stuRef.id),
-            updatedAt: serverTimestamp(),
-          });
-        } else {
-          await setDoc(pRef, {
-            cnicKey,
-            parentName: cleanParent || 'Parent',
-            studentIds: [stuRef.id],
-            updatedAt: serverTimestamp(),
-          });
-        }
+      // Write / update parent lookup docs for BOTH Father CNIC and Mother CNIC
+      if (fatherCnicKey.length === 13) {
+        await upsertParentLookup(fatherCnicKey, cleanFather || cleanMother || 'Father', stuRef.id);
+      }
+      if (motherCnicKey.length === 13 && motherCnicKey !== fatherCnicKey) {
+        await upsertParentLookup(motherCnicKey, cleanMother || cleanFather || 'Mother', stuRef.id);
       }
 
       // Initialize portal card summary
@@ -2047,10 +2136,10 @@ if (isTeacherPage || isSuperPage) {
         return toast('Sample school data is already loaded.', 'info');
       }
       const samples = [
-        { id: 'stu_ayesha_14', name: 'Ayesha Khan', regNo: 'REG-1001', regKey: 'REG-1001', roll: '#14', className: 'Class 9-A', parentName: 'Tariq Mahmood', parentCnic: '61101-1234567-1', cnicKey: '6110112345671', status: 'present', reason: 'On time (07:48 AM)', approved: true },
-        { id: 'stu_hamza_08', name: 'Hamza Tariq', regNo: 'REG-1002', regKey: 'REG-1002', roll: '#08', className: 'Class 9-A', parentName: 'Tariq Javed', parentCnic: '61101-2345678-3', cnicKey: '6110123456783', status: 'absent', reason: 'Fever — parent called office', approved: false },
-        { id: 'stu_zainab_21', name: 'Zainab Raza', regNo: 'REG-1003', regKey: 'REG-1003', roll: '#21', className: 'Class 10-A', parentName: 'Razaullah Khan', parentCnic: '61101-3456789-5', cnicKey: '6110134567895', status: 'present', reason: 'On time (07:52 AM)', approved: true },
-        { id: 'stu_usman_19', name: 'Usman Siddiqui', regNo: 'REG-1004', regKey: 'REG-1004', roll: '#19', className: 'Class 8-A', parentName: 'Imran Siddiqui', parentCnic: '61101-4567890-7', cnicKey: '6110145678907', status: 'absent', reason: 'Dental appointment', approved: false },
+        { id: 'stu_ayesha_14', name: 'Ayesha Khan', regNo: 'REG-1001', regKey: 'REG-1001', roll: '#14', className: 'Class 9', fatherName: 'Tariq Mahmood', motherName: 'Sadia Tariq', fatherCnic: '61101-1234567-1', fatherCnicKey: '6110112345671', motherCnic: '61101-1111111-2', motherCnicKey: '6110111111112', phone: '0300-1122334', status: 'present', reason: 'On time (07:48 AM)', approved: true },
+        { id: 'stu_hamza_08', name: 'Hamza Tariq', regNo: 'REG-1002', regKey: 'REG-1002', roll: '#08', className: 'Class 5', fatherName: 'Tariq Javed', motherName: 'Nadia Javed', fatherCnic: '61101-2345678-3', fatherCnicKey: '6110123456783', motherCnic: '61101-2222222-4', motherCnicKey: '6110122222224', phone: '0301-2233445', status: 'absent', reason: 'Fever — parent called office', approved: false },
+        { id: 'stu_zainab_21', name: 'Zainab Raza', regNo: 'REG-1003', regKey: 'REG-1003', roll: '#21', className: 'Class 1', fatherName: 'Razaullah Khan', motherName: 'Amina Raza', fatherCnic: '61101-3456789-5', fatherCnicKey: '6110134567895', motherCnic: '61101-3333333-6', motherCnicKey: '6110133333336', phone: '0302-3344556', status: 'present', reason: 'On time (07:52 AM)', approved: true },
+        { id: 'stu_usman_19', name: 'Usman Siddiqui', regNo: 'REG-1004', regKey: 'REG-1004', roll: '#19', className: 'Nursery', fatherName: 'Imran Siddiqui', motherName: 'Hina Imran', fatherCnic: '61101-4567890-7', fatherCnicKey: '6110145678907', motherCnic: '61101-4444444-8', motherCnicKey: '6110144444448', phone: '0303-4455667', status: 'absent', reason: 'Dental appointment', approved: false },
       ];
 
       const batch1 = writeBatch(db);
@@ -2061,9 +2150,16 @@ if (isTeacherPage || isSuperPage) {
           regKey: s.regKey,
           roll: s.roll,
           className: s.className,
-          parentName: s.parentName,
-          parentCnic: s.parentCnic,
-          cnicKey: s.cnicKey,
+          fatherName: s.fatherName,
+          motherName: s.motherName,
+          parentName: s.fatherName,
+          fatherCnic: s.fatherCnic,
+          fatherCnicKey: s.fatherCnicKey,
+          motherCnic: s.motherCnic,
+          motherCnicKey: s.motherCnicKey,
+          parentCnic: s.fatherCnic,
+          cnicKey: s.fatherCnicKey,
+          phone: s.phone,
           userId: '',
           parentId: '',
           createdBy: me.uid,
@@ -2078,9 +2174,15 @@ if (isTeacherPage || isSuperPage) {
           className: s.className,
           updatedAt: serverTimestamp(),
         });
-        batch1.set(doc(db, 'parent_lookup', s.cnicKey), {
-          cnicKey: s.cnicKey,
-          parentName: s.parentName,
+        batch1.set(doc(db, 'parent_lookup', s.fatherCnicKey), {
+          cnicKey: s.fatherCnicKey,
+          parentName: s.fatherName,
+          studentIds: [s.id],
+          updatedAt: serverTimestamp(),
+        });
+        batch1.set(doc(db, 'parent_lookup', s.motherCnicKey), {
+          cnicKey: s.motherCnicKey,
+          parentName: s.motherName,
           studentIds: [s.id],
           updatedAt: serverTimestamp(),
         });
@@ -2109,7 +2211,7 @@ if (isTeacherPage || isSuperPage) {
           name: s.name,
           roll: s.roll,
           className: s.className,
-          parentName: s.parentName,
+          parentName: s.fatherName,
           presentCount: s.status === 'present' ? 1 : 0,
           absentCount: s.status === 'absent' ? 1 : 0,
           rate: s.status === 'present' ? '100%' : '0%',
@@ -2141,7 +2243,7 @@ if (isTeacherPage || isSuperPage) {
         createdAt: serverTimestamp(),
       });
       await batch2.commit();
-      toast('Sample data loaded! Test /student with REG-1001 and /parent with 61101-1234567-1.', 'success');
+      toast('Sample data loaded! Test /student with REG-1001 and /parent with Father 61101-1234567-1 or Mother 61101-1111111-2.', 'success');
       await loadAllData();
     } catch (err) {
       handleFirestoreError(err, OperationType.WRITE, 'meta/sample_seed');
@@ -2158,6 +2260,12 @@ if (isTeacherPage || isSuperPage) {
         selectedStudentId = list[0]?.id || null;
       }
       renderTeacher();
+      return;
+    }
+
+    if (t.id === 'sa-student-class-filter') {
+      superStudentClassFilter = t.value;
+      renderSuper();
       return;
     }
 
@@ -2240,11 +2348,23 @@ if (isTeacherPage || isSuperPage) {
             regNo: val('new-student-reg'),
             roll: val('new-student-roll'),
             className: val('teacher-class-select'),
-            parentName: val('new-student-parent'),
-            parentCnic: val('new-student-cnic'),
+            fatherName: val('new-student-father'),
+            motherName: val('new-student-mother'),
+            fatherCnic: val('new-student-father-cnic'),
+            motherCnic: val('new-student-mother-cnic'),
+            phone: val('new-student-phone'),
           });
           if (ok) {
-            ['new-student-name', 'new-student-reg', 'new-student-roll', 'new-student-parent', 'new-student-cnic'].forEach((i) => {
+            [
+              'new-student-name',
+              'new-student-reg',
+              'new-student-roll',
+              'new-student-father',
+              'new-student-mother',
+              'new-student-father-cnic',
+              'new-student-mother-cnic',
+              'new-student-phone',
+            ].forEach((i) => {
               if ($(i)) $(i).value = '';
             });
           }
@@ -2256,11 +2376,23 @@ if (isTeacherPage || isSuperPage) {
             regNo: val('m-new-stu-reg'),
             roll: val('m-new-stu-roll'),
             className: val('m-teacher-class-select'),
-            parentName: val('m-new-stu-parent'),
-            parentCnic: val('m-new-stu-cnic'),
+            fatherName: val('m-new-stu-father'),
+            motherName: val('m-new-stu-mother'),
+            fatherCnic: val('m-new-stu-father-cnic'),
+            motherCnic: val('m-new-stu-mother-cnic'),
+            phone: val('m-new-stu-phone'),
           });
           if (ok) {
-            ['m-new-stu-name', 'm-new-stu-reg', 'm-new-stu-roll', 'm-new-stu-parent', 'm-new-stu-cnic'].forEach((i) => {
+            [
+              'm-new-stu-name',
+              'm-new-stu-reg',
+              'm-new-stu-roll',
+              'm-new-stu-father',
+              'm-new-stu-mother',
+              'm-new-stu-father-cnic',
+              'm-new-stu-mother-cnic',
+              'm-new-stu-phone',
+            ].forEach((i) => {
               if ($(i)) $(i).value = '';
             });
           }
@@ -2272,11 +2404,23 @@ if (isTeacherPage || isSuperPage) {
             regNo: val('sa-new-stu-reg'),
             roll: val('sa-new-stu-roll'),
             className: val('sa-new-stu-class'),
-            parentName: val('sa-new-stu-parent'),
-            parentCnic: val('sa-new-stu-cnic'),
+            fatherName: val('sa-new-stu-father'),
+            motherName: val('sa-new-stu-mother'),
+            fatherCnic: val('sa-new-stu-father-cnic'),
+            motherCnic: val('sa-new-stu-mother-cnic'),
+            phone: val('sa-new-stu-phone'),
           });
           if (ok) {
-            ['sa-new-stu-name', 'sa-new-stu-reg', 'sa-new-stu-roll', 'sa-new-stu-parent', 'sa-new-stu-cnic'].forEach((i) => {
+            [
+              'sa-new-stu-name',
+              'sa-new-stu-reg',
+              'sa-new-stu-roll',
+              'sa-new-stu-father',
+              'sa-new-stu-mother',
+              'sa-new-stu-father-cnic',
+              'sa-new-stu-mother-cnic',
+              'sa-new-stu-phone',
+            ].forEach((i) => {
               if ($(i)) $(i).value = '';
             });
           }
