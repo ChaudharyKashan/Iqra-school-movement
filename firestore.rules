@@ -15,6 +15,9 @@ service cloud.firestore {
     function isVerifiedEmail() { return isSignedIn() && request.auth.token.email_verified == true; }
     function isValidId(id) { return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$'); }
     function isValidOptId(id) { return id is string && (id == '' || (id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$'))); }
+    function isValidRegKey(k) { return k is string && k.size() >= 1 && k.size() <= 40 && k.matches('^[A-Z0-9_\\-]+$'); }
+    function isValidCnicKey(k) { return k is string && k.size() == 13 && k.matches('^[0-9]{13}$'); }
+    function isValidOptCnicKey(k) { return k is string && (k == '' || (k.size() == 13 && k.matches('^[0-9]{13}$'))); }
     function isValidDay(d) { return d is string && d.size() == 10 && d.matches('^\\d{4}-\\d{2}-\\d{2}$'); }
     function isValidRole(r) { return r in ['pending', 'student', 'parent', 'teacher', 'admin']; }
     function isValidMsgRole(r) { return r in ['student', 'parent', 'teacher', 'admin']; }
@@ -76,14 +79,77 @@ service cloud.firestore {
 
     function isValidStudent(data) {
       return data.name is string && data.name.size() >= 1 && data.name.size() <= 100 &&
+        data.regNo is string && data.regNo.size() >= 1 && data.regNo.size() <= 40 &&
+        isValidRegKey(data.regKey) &&
         data.roll is string && data.roll.size() >= 1 && data.roll.size() <= 20 &&
-        data.className is string && data.className.size() <= 40 &&
+        data.className is string && data.className.size() >= 1 && data.className.size() <= 40 &&
         data.parentName is string && data.parentName.size() <= 100 &&
+        data.parentCnic is string && data.parentCnic.size() <= 20 &&
+        isValidOptCnicKey(data.cnicKey) &&
         isValidOptId(data.userId) &&
         isValidOptId(data.parentId) &&
         data.createdBy is string && isValidId(data.createdBy) &&
         data.createdAt is timestamp &&
         data.updatedAt == request.time;
+    }
+
+    function isValidStudentLookup(data) {
+      return isValidId(data.studentId) &&
+        data.regNo is string && data.regNo.size() >= 1 && data.regNo.size() <= 40 &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 100 &&
+        data.roll is string && data.roll.size() >= 1 && data.roll.size() <= 20 &&
+        data.className is string && data.className.size() <= 40 &&
+        data.updatedAt == request.time;
+    }
+
+    function isValidParentLookup(data, cnicKey) {
+      return data.cnicKey is string && data.cnicKey == cnicKey && isValidCnicKey(data.cnicKey) &&
+        data.parentName is string && data.parentName.size() <= 100 &&
+        data.studentIds is list && data.studentIds.size() <= 10 &&
+        (data.studentIds.size() == 0 || data.studentIds[0] is string) &&
+        data.updatedAt == request.time;
+    }
+
+    function isValidPortalCard(data, studentId) {
+      return data.studentId is string && data.studentId == studentId &&
+        isValidRegKey(data.regKey) &&
+        data.regNo is string && data.regNo.size() >= 1 && data.regNo.size() <= 40 &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 100 &&
+        data.roll is string && data.roll.size() >= 1 && data.roll.size() <= 20 &&
+        data.className is string && data.className.size() <= 40 &&
+        data.parentName is string && data.parentName.size() <= 100 &&
+        data.presentCount is int && data.presentCount >= 0 && data.presentCount <= 1000 &&
+        data.absentCount is int && data.absentCount >= 0 && data.absentCount <= 1000 &&
+        data.rate is string && data.rate.size() <= 10 &&
+        data.todayDay is string && data.todayDay.size() <= 10 &&
+        data.todayStatus is string && data.todayStatus.size() <= 20 &&
+        data.todayReason is string && data.todayReason.size() <= 300 &&
+        data.todayApproved is bool &&
+        data.recentHistory is list && data.recentHistory.size() <= 30 &&
+        (data.recentHistory.size() == 0 || data.recentHistory[0] is map) &&
+        data.recentMessages is list && data.recentMessages.size() <= 25 &&
+        (data.recentMessages.size() == 0 || data.recentMessages[0] is map) &&
+        data.updatedAt == request.time;
+    }
+
+    function isValidPortalRequest(data) {
+      return isValidId(data.studentId) &&
+        isValidRegKey(data.regKey) &&
+        isValidDay(data.day) &&
+        data.status in ['present', 'absent'] &&
+        data.reason is string && data.reason.size() <= 300 &&
+        data.approved is bool &&
+        data.createdAt is timestamp &&
+        data.updatedAt == request.time;
+    }
+
+    function isValidPortalMessage(data) {
+      return isValidId(data.studentId) &&
+        isValidCnicKey(data.cnicKey) &&
+        data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 100 &&
+        data.body is string && data.body.size() >= 1 && data.body.size() <= 1000 &&
+        data.synced is bool &&
+        data.createdAt is timestamp;
     }
 
     function isValidAttendance(data) {
@@ -150,7 +216,7 @@ service cloud.firestore {
 
     // ---------- Collections ----------
 
-    // 1. Public school settings (principal name & school hotline only)
+    // 1. Public school settings
     match /school_settings/{settingId} {
       allow get: if isValidId(settingId);
       allow list: if false;
@@ -188,7 +254,7 @@ service cloud.firestore {
       allow delete: if false;
     }
 
-    // 3. Non-PII display directory (for sender names & faculty list)
+    // 3. Non-PII display directory
     match /directory/{uid} {
       allow get: if isVerifiedEmail() && isValidId(uid);
       allow list: if isVerifiedEmail() && (
@@ -227,66 +293,121 @@ service cloud.firestore {
       allow delete: if isAdmin() && isValidId(uid) && uid != request.auth.uid;
     }
 
-    // 5. Students roster
+    // 5. Staff-only students roster (contains parent CNIC)
     match /students/{studentId} {
-      allow get: if isVerifiedEmail() && isValidId(studentId) && (
-        isStaff() || existing().userId == request.auth.uid || existing().parentId == request.auth.uid
-      );
-      allow list: if isVerifiedEmail() && (
-        isStaff() || resource.data.userId == request.auth.uid || resource.data.parentId == request.auth.uid
-      );
+      allow get: if isStaff() && isValidId(studentId);
+      allow list: if isStaff();
       allow create: if isStaff() && isValidId(studentId) && isValidStudent(incoming()) &&
-        incoming().keys().hasAll(['name', 'roll', 'className', 'parentName', 'userId', 'parentId', 'createdBy', 'createdAt', 'updatedAt']) &&
-        incoming().keys().hasOnly(['name', 'roll', 'className', 'parentName', 'userId', 'parentId', 'createdBy', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasAll(['name', 'regNo', 'regKey', 'roll', 'className', 'parentName', 'parentCnic', 'cnicKey', 'userId', 'parentId', 'createdBy', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['name', 'regNo', 'regKey', 'roll', 'className', 'parentName', 'parentCnic', 'cnicKey', 'userId', 'parentId', 'createdBy', 'createdAt', 'updatedAt']) &&
         incoming().createdBy == request.auth.uid &&
         incoming().createdAt == request.time;
-      allow update: if isVerifiedEmail() && isValidId(studentId) && isValidStudent(incoming()) &&
+      allow update: if isStaff() && isValidId(studentId) && isValidStudent(incoming()) &&
         incoming().createdBy == existing().createdBy &&
-        incoming().createdAt == existing().createdAt && (
-          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'roll', 'className', 'parentName', 'userId', 'parentId', 'updatedAt'])) ||
-          (isTeacher() && incoming().userId == existing().userId && incoming().parentId == existing().parentId &&
-            incoming().diff(existing()).affectedKeys().hasOnly(['name', 'roll', 'className', 'parentName', 'updatedAt']))
-        );
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['name', 'regNo', 'regKey', 'roll', 'className', 'parentName', 'parentCnic', 'cnicKey', 'userId', 'parentId', 'updatedAt']);
       allow delete: if isAdmin() && isValidId(studentId);
     }
 
-    // 6. Daily student attendance (deterministic ID: studentId_YYYY-MM-DD)
+    // 6. No-list Student lookup by exact Registration Number
+    match /student_lookup/{regKey} {
+      allow get: if isValidRegKey(regKey);
+      allow list: if false;
+      allow create: if isStaff() && isValidRegKey(regKey) && isValidStudentLookup(incoming()) &&
+        incoming().keys().hasAll(['studentId', 'regNo', 'name', 'roll', 'className', 'updatedAt']) &&
+        incoming().keys().hasOnly(['studentId', 'regNo', 'name', 'roll', 'className', 'updatedAt']);
+      allow update: if isStaff() && isValidRegKey(regKey) && isValidStudentLookup(incoming()) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['studentId', 'regNo', 'name', 'roll', 'className', 'updatedAt']);
+      allow delete: if isStaff() && isValidRegKey(regKey);
+    }
+
+    // 7. No-list Parent lookup by exact 13-digit CNIC
+    match /parent_lookup/{cnicKey} {
+      allow get: if isValidCnicKey(cnicKey);
+      allow list: if false;
+      allow create: if isStaff() && isValidCnicKey(cnicKey) && isValidParentLookup(incoming(), cnicKey) &&
+        incoming().keys().hasAll(['cnicKey', 'parentName', 'studentIds', 'updatedAt']) &&
+        incoming().keys().hasOnly(['cnicKey', 'parentName', 'studentIds', 'updatedAt']);
+      allow update: if isStaff() && isValidCnicKey(cnicKey) && isValidParentLookup(incoming(), cnicKey) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['parentName', 'studentIds', 'updatedAt']);
+      allow delete: if isStaff() && isValidCnicKey(cnicKey);
+    }
+
+    // 8. No-list compact Portal Cards (non-PII summary read by student/parent)
+    match /portal_cards/{studentId} {
+      allow get: if isValidId(studentId);
+      allow list: if false;
+      allow create: if isStaff() && isValidId(studentId) && isValidPortalCard(incoming(), studentId) &&
+        incoming().keys().hasAll(['studentId', 'regKey', 'regNo', 'name', 'roll', 'className', 'parentName', 'presentCount', 'absentCount', 'rate', 'todayDay', 'todayStatus', 'todayReason', 'todayApproved', 'recentHistory', 'recentMessages', 'updatedAt']) &&
+        incoming().keys().hasOnly(['studentId', 'regKey', 'regNo', 'name', 'roll', 'className', 'parentName', 'presentCount', 'absentCount', 'rate', 'todayDay', 'todayStatus', 'todayReason', 'todayApproved', 'recentHistory', 'recentMessages', 'updatedAt']);
+      allow update: if isStaff() && isValidId(studentId) && isValidPortalCard(incoming(), studentId) &&
+        incoming().studentId == existing().studentId &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['regKey', 'regNo', 'name', 'roll', 'className', 'parentName', 'presentCount', 'absentCount', 'rate', 'todayDay', 'todayStatus', 'todayReason', 'todayApproved', 'recentHistory', 'recentMessages', 'updatedAt']);
+      allow delete: if isAdmin() && isValidId(studentId);
+    }
+
+    // 9. Student attendance requests submitted using exact Registration Number
+    match /portal_requests/{reqId} {
+      allow get: if isValidId(reqId);
+      allow list: if isStaff();
+      allow create: if isValidId(reqId) && isValidPortalRequest(incoming()) &&
+        incoming().keys().hasAll(['studentId', 'regKey', 'day', 'status', 'reason', 'approved', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['studentId', 'regKey', 'day', 'status', 'reason', 'approved', 'createdAt', 'updatedAt']) &&
+        incoming().createdAt == request.time &&
+        incoming().approved == false &&
+        exists(/databases/$(database)/documents/portal_cards/$(incoming().studentId)) &&
+        incoming().regKey == get(/databases/$(database)/documents/portal_cards/$(incoming().studentId)).data.regKey;
+      allow update: if isValidId(reqId) && isValidPortalRequest(incoming()) &&
+        incoming().studentId == existing().studentId &&
+        incoming().day == existing().day &&
+        incoming().createdAt == existing().createdAt && (
+          (isStaff() && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'reason', 'approved', 'updatedAt'])) ||
+          (existing().approved == false &&
+            incoming().approved == false &&
+            incoming().regKey == existing().regKey &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'reason', 'updatedAt']))
+        );
+      allow delete: if isStaff() && isValidId(reqId);
+    }
+
+    // 10. Parent messages verified against exact parent CNIC key
+    match /portal_messages/{msgId} {
+      allow get: if isStaff() && isValidId(msgId);
+      allow list: if isStaff();
+      allow create: if isValidId(msgId) && isValidPortalMessage(incoming()) &&
+        incoming().keys().hasAll(['studentId', 'cnicKey', 'senderName', 'body', 'synced', 'createdAt']) &&
+        incoming().keys().hasOnly(['studentId', 'cnicKey', 'senderName', 'body', 'synced', 'createdAt']) &&
+        incoming().createdAt == request.time &&
+        incoming().synced == false &&
+        exists(/databases/$(database)/documents/students/$(incoming().studentId)) &&
+        incoming().cnicKey == get(/databases/$(database)/documents/students/$(incoming().studentId)).data.cnicKey;
+      allow update: if isStaff() && isValidId(msgId) && isValidPortalMessage(incoming()) &&
+        incoming().studentId == existing().studentId &&
+        incoming().cnicKey == existing().cnicKey &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['synced']);
+      allow delete: if isStaff() && isValidId(msgId);
+    }
+
+    // 11. Official student attendance records (staff-only)
     match /attendance/{attId} {
-      allow get: if isVerifiedEmail() && isValidId(attId) && (
-        isStaff() || existing().studentUserId == request.auth.uid || existing().studentParentId == request.auth.uid
-      );
-      allow list: if isVerifiedEmail() && (
-        isStaff() || resource.data.studentUserId == request.auth.uid || resource.data.studentParentId == request.auth.uid
-      );
-      allow create: if isVerifiedEmail() && isValidId(attId) && isValidAttendance(incoming()) &&
+      allow get: if isStaff() && isValidId(attId);
+      allow list: if isStaff();
+      allow create: if isStaff() && isValidId(attId) && isValidAttendance(incoming()) &&
         incoming().keys().hasAll(['studentId', 'studentUserId', 'studentParentId', 'day', 'status', 'reason', 'approved', 'markedBy', 'approvedBy', 'createdAt', 'updatedAt']) &&
         incoming().keys().hasOnly(['studentId', 'studentUserId', 'studentParentId', 'day', 'status', 'reason', 'approved', 'markedBy', 'approvedBy', 'createdAt', 'updatedAt']) &&
         incoming().markedBy == request.auth.uid &&
         incoming().createdAt == request.time &&
-        exists(/databases/$(database)/documents/students/$(incoming().studentId)) &&
-        incoming().studentUserId == get(/databases/$(database)/documents/students/$(incoming().studentId)).data.userId &&
-        incoming().studentParentId == get(/databases/$(database)/documents/students/$(incoming().studentId)).data.parentId && (
-          (isStaff() && (incoming().approvedBy == '' || incoming().approvedBy == request.auth.uid)) ||
-          (incoming().approved == false &&
-            incoming().approvedBy == '' &&
-            (incoming().studentUserId == request.auth.uid || incoming().studentParentId == request.auth.uid))
-        );
-      allow update: if isVerifiedEmail() && isValidId(attId) && isValidAttendance(incoming()) &&
+        exists(/databases/$(database)/documents/students/$(incoming().studentId));
+      allow update: if isStaff() && isValidId(attId) && isValidAttendance(incoming()) &&
         incoming().studentId == existing().studentId &&
         incoming().day == existing().day &&
-        incoming().createdAt == existing().createdAt && (
-          (isStaff() &&
-            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'reason', 'approved', 'approvedBy', 'studentUserId', 'studentParentId', 'updatedAt'])) ||
-          (existing().approved == false &&
-            incoming().approved == false &&
-            incoming().approvedBy == '' &&
-            (existing().studentUserId == request.auth.uid || existing().studentParentId == request.auth.uid) &&
-            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'reason', 'updatedAt']))
-        );
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'reason', 'approved', 'approvedBy', 'studentUserId', 'studentParentId', 'updatedAt']);
       allow delete: if isAdmin() && isValidId(attId);
     }
 
-    // 7. Teacher self-attendance (locked once submitted; only admin can approve/modify)
+    // 12. Teacher self-attendance (locked once submitted; Super Admin approves)
     match /staff_attendance/{recId} {
       allow get: if isVerifiedEmail() && isValidId(recId) && (isAdmin() || existing().teacherId == request.auth.uid);
       allow list: if isVerifiedEmail() && (isAdmin() || resource.data.teacherId == request.auth.uid);
@@ -305,7 +426,7 @@ service cloud.firestore {
       allow delete: if isAdmin() && isValidId(recId);
     }
 
-    // 8. Private teacher bank accounts
+    // 13. Private teacher bank accounts
     match /bank_accounts/{teacherId} {
       allow get: if isVerifiedEmail() && isValidId(teacherId) && (teacherId == request.auth.uid || isAdmin());
       allow list: if isAdmin();
@@ -320,7 +441,7 @@ service cloud.firestore {
       allow delete: if isAdmin() && isValidId(teacherId);
     }
 
-    // 9. Monthly teacher salaries & receipt metadata
+    // 14. Monthly teacher salaries & receipt metadata
     match /salaries/{salId} {
       allow get: if isVerifiedEmail() && isValidId(salId) && (isAdmin() || existing().teacherId == request.auth.uid);
       allow list: if isVerifiedEmail() && (isAdmin() || resource.data.teacherId == request.auth.uid);
@@ -334,30 +455,23 @@ service cloud.firestore {
       allow delete: if isAdmin() && isValidId(salId);
     }
 
-    // 10. Parent-teacher messages & daily remarks
+    // 15. Staff messages & daily remarks
     match /messages/{msgId} {
-      allow get: if isVerifiedEmail() && isValidId(msgId) && (
-        isStaff() || existing().studentUserId == request.auth.uid || existing().studentParentId == request.auth.uid || existing().senderId == request.auth.uid
-      );
-      allow list: if isVerifiedEmail() && (
-        isStaff() || resource.data.studentUserId == request.auth.uid || resource.data.studentParentId == request.auth.uid || resource.data.senderId == request.auth.uid
-      );
-      allow create: if isVerifiedEmail() && isValidId(msgId) && isValidMessage(incoming()) &&
+      allow get: if isStaff() && isValidId(msgId);
+      allow list: if isStaff();
+      allow create: if isStaff() && isValidId(msgId) && isValidMessage(incoming()) &&
         incoming().keys().hasAll(['studentId', 'studentUserId', 'studentParentId', 'senderId', 'senderName', 'senderRole', 'category', 'body', 'createdAt']) &&
         incoming().keys().hasOnly(['studentId', 'studentUserId', 'studentParentId', 'senderId', 'senderName', 'senderRole', 'category', 'body', 'createdAt']) &&
-        exists(/databases/$(database)/documents/students/$(incoming().studentId)) &&
-        incoming().studentUserId == get(/databases/$(database)/documents/students/$(incoming().studentId)).data.userId &&
-        incoming().studentParentId == get(/databases/$(database)/documents/students/$(incoming().studentId)).data.parentId && (
+        exists(/databases/$(database)/documents/students/$(incoming().studentId)) && (
           (isAdmin() && incoming().senderRole == 'admin') ||
           (isTeacher() && incoming().senderRole == 'teacher') ||
-          (incoming().studentParentId == request.auth.uid && incoming().senderRole == 'parent') ||
-          (incoming().studentUserId == request.auth.uid && incoming().senderRole == 'student')
+          (isStaff() && incoming().senderRole == 'parent')
         );
       allow update: if false;
       allow delete: if isAdmin() && isValidId(msgId);
     }
 
-    // 11. One-time seed metadata
+    // 16. One-time seed metadata
     match /meta/{metaId} {
       allow get: if isAdmin() && isValidId(metaId);
       allow list: if false;

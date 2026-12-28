@@ -178,14 +178,14 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
           <a href="#overview" data-design-text-token="label-lg" class="font-body text-label-lg text-light-on-surface-variant hover:text-light-primary transition-colors duration-state-change">Overview</a>
           <a href="#milestones" data-design-text-token="label-lg" class="font-body text-label-lg text-light-on-surface-variant hover:text-light-primary transition-colors duration-state-change">Previous Milestones</a>
           <a href="#programs" data-design-text-token="label-lg" class="font-body text-label-lg text-light-on-surface-variant hover:text-light-primary transition-colors duration-state-change">Programs</a>
-          <a href="#portals" data-design-text-token="label-lg" class="font-body text-label-lg text-light-on-surface-variant hover:text-light-primary transition-colors duration-state-change">Campus Portals</a>
+          <a href="#details" data-design-text-token="label-lg" class="font-body text-label-lg text-light-on-surface-variant hover:text-light-primary transition-colors duration-state-change">Campus Details</a>
         </nav>
 
         <div class="flex items-center gap-gutter-sm shrink-0">
           <!-- COMPONENT: button-primary -->
-          <a href="#portals" data-component-id="button-primary" data-component-type="button" data-component-variant="primary" class="inline-flex items-center justify-center gap-gutter-sm px-5 py-2.5 rounded bg-light-primary text-light-on-primary font-body text-label-lg hover:bg-light-primary-container transition-colors duration-state-change ease-state-change">
-            <span class="material-symbols-outlined text-lg" aria-hidden="true">login</span>
-            <span data-design-text-token="label-lg">Open Portals</span>
+          <a href="#details" data-component-id="button-primary" data-component-type="button" data-component-variant="primary" class="inline-flex items-center justify-center gap-gutter-sm px-5 py-2.5 rounded bg-light-primary text-light-on-primary font-body text-label-lg hover:bg-light-primary-container transition-colors duration-state-change ease-state-change">
+            <span class="material-symbols-outlined text-lg" aria-hidden="true">call</span>
+            <span data-design-text-token="label-lg">Contact Campus</span>
           </a>
         </div>
       </div>
@@ -206,7 +206,7 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
             <h1 data-component-id="typography-display" data-component-type="typography" data-component-variant="display" data-design-text-token="display-lg" class="font-headline text-display-lg text-light-on-surface text-balance">Knowledge, Character, and Community Since 2012</h1>
 
             <!-- COMPONENT: typography-body -->
-            <p data-component-id="typography-body" data-component-type="typography" data-component-variant="body" data-design-text-token="body-lg" class="font-body text-body-lg text-light-on-surface-variant text-pretty max-w-prose">Welcome to Iqra School Movement. Explore our previous academic milestones, student exhibitions, and board results—or sign in directly to our Student, Teacher, and Super Admin portals.</p>
+            <p data-component-id="typography-body" data-component-type="typography" data-component-variant="body" data-design-text-token="body-lg" class="font-body text-body-lg text-light-on-surface-variant text-pretty max-w-prose">Welcome to Iqra School Movement. Explore our previous academic milestones, student exhibitions, board results, and campus programs.</p>
 
             <div class="flex flex-wrap items-center gap-gutter-md">
               <!-- COMPONENT: button-with-icon -->
@@ -216,8 +216,8 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
               </a>
 
               <!-- COMPONENT: button-secondary -->
-              <a href="#portals" data-component-id="button-secondary" data-component-type="button" data-component-variant="secondary" class="inline-flex items-center justify-center gap-gutter-sm px-5 py-2.5 rounded bg-light-surface-container-lowest text-light-primary border border-light-outline-variant font-body text-label-lg hover:bg-light-surface-container-low transition-colors duration-state-change ease-state-change">
-                <span data-design-text-token="label-lg">Access Campus Portals</span>
+              <a href="#details" data-component-id="button-secondary" data-component-type="button" data-component-variant="secondary" class="inline-flex items-center justify-center gap-gutter-sm px-5 py-2.5 rounded bg-light-surface-container-lowest text-light-primary border border-light-outline-variant font-body text-label-lg hover:bg-light-surface-container-low transition-colors duration-state-change ease-state-change">
+                <span data-design-text-token="label-lg">Campus Details</span>
               </a>
             </div>
 
@@ -408,7 +408,7 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
                 </li>
                 <li class="flex items-start gap-gutter-sm">
                   <span class="material-symbols-outlined text-lg text-light-primary mt-0.5" aria-hidden="true">verified_user</span>
-                  <span><strong>Daily Care:</strong> Uniform neatness check, verified attendance, and parent portal updates</span>
+                  <span><strong>Daily Care:</strong> Uniform neatness check, verified attendance, and daily parent updates</span>
                 </li>
               </ul>
             </div>
@@ -417,99 +417,6 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
               <span data-design-text-token="mono-md" class="font-mono text-mono-md text-light-primary tabular-nums">+923095149071</span>
             </div>
           </article>
-        </div>
-      </section>
-
-      <!-- Campus Portals Hub -->
-      <section id="portals" class="bg-light-surface-container-low border-t border-light-outline-variant py-section">
-        <div class="max-w-7xl mx-auto px-gutter-xl flex flex-col gap-gutter-xl">
-          <div class="flex flex-col gap-gutter-xs max-w-2xl">
-            <span data-design-text-token="label-sm" class="font-body text-label-sm text-light-primary uppercase tracking-wider">Digital Campus</span>
-            <h2 data-design-text-token="headline-lg" class="font-headline text-headline-lg text-light-on-surface text-balance">Role-Based School Portals</h2>
-            <p data-design-text-token="body-md" class="font-body text-body-md text-light-on-surface-variant text-pretty">Select your portal to mark daily attendance, review parent updates, manage classroom rosters, or oversee school-wide operations.</p>
-          </div>
-
-          <div class="grid grid-cols-2 lg:grid-cols-4 gap-gutter-lg items-stretch">
-            <!-- COMPONENT: card-action -->
-            <article data-component-id="card-action" data-component-type="card" data-component-variant="action" class="h-full bg-light-surface-container-lowest border border-light-outline-variant rounded-md p-gutter-lg shadow-sm flex flex-col justify-between gap-gutter-lg">
-              <header class="flex flex-col gap-gutter-sm">
-                <div class="flex items-center justify-between">
-                  <span class="w-10 h-10 rounded bg-light-surface-variant text-light-primary flex items-center justify-center">
-                    <span class="material-symbols-outlined" aria-hidden="true">person_check</span>
-                  </span>
-                  <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-success-container text-on-success-container font-body text-label-sm">Live</span>
-                </div>
-                <h3 data-design-text-token="headline-sm" class="font-headline text-headline-sm text-light-on-surface">Student Portal</h3>
-                <p data-design-text-token="body-md" class="font-body text-body-md text-light-on-surface-variant">Submit daily attendance for teacher approval and view your monthly record.</p>
-              </header>
-              <footer class="pt-gutter-md border-t border-light-outline-variant">
-                <button type="button" class="w-full inline-flex items-center justify-center gap-gutter-sm px-4 py-2.5 rounded bg-light-primary text-light-on-primary font-body text-label-lg hover:bg-light-primary-container transition-colors duration-state-change">
-                  <span data-design-text-token="label-lg">Open Student Portal</span>
-                  <span class="material-symbols-outlined text-lg" aria-hidden="true">arrow_forward</span>
-                </button>
-              </footer>
-            </article>
-
-            <!-- COMPONENT: card-action -->
-            <article data-component-id="card-action" data-component-type="card" data-component-variant="action" class="h-full bg-light-surface-container-lowest border border-light-outline-variant rounded-md p-gutter-lg shadow-sm flex flex-col justify-between gap-gutter-lg">
-              <header class="flex flex-col gap-gutter-sm">
-                <div class="flex items-center justify-between">
-                  <span class="w-10 h-10 rounded bg-light-surface-variant text-light-primary flex items-center justify-center">
-                    <span class="material-symbols-outlined" aria-hidden="true">family_restroom</span>
-                  </span>
-                  <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-success-container text-on-success-container font-body text-label-sm">Live</span>
-                </div>
-                <h3 data-design-text-token="headline-sm" class="font-headline text-headline-sm text-light-on-surface">Parents Portal</h3>
-                <p data-design-text-token="body-md" class="font-body text-body-md text-light-on-surface-variant">Check child attendance, uniform neatness remarks, and message the class teacher.</p>
-              </header>
-              <footer class="pt-gutter-md border-t border-light-outline-variant">
-                <button type="button" class="w-full inline-flex items-center justify-center gap-gutter-sm px-4 py-2.5 rounded bg-light-primary text-light-on-primary font-body text-label-lg hover:bg-light-primary-container transition-colors duration-state-change">
-                  <span data-design-text-token="label-lg">Open Parents Portal</span>
-                  <span class="material-symbols-outlined text-lg" aria-hidden="true">arrow_forward</span>
-                </button>
-              </footer>
-            </article>
-
-            <!-- COMPONENT: card-action -->
-            <article data-component-id="card-action" data-component-type="card" data-component-variant="action" class="h-full bg-light-surface-container-lowest border border-light-outline-variant rounded-md p-gutter-lg shadow-sm flex flex-col justify-between gap-gutter-lg">
-              <header class="flex flex-col gap-gutter-sm">
-                <div class="flex items-center justify-between">
-                  <span class="w-10 h-10 rounded bg-light-surface-variant text-light-primary flex items-center justify-center">
-                    <span class="material-symbols-outlined" aria-hidden="true">co_present</span>
-                  </span>
-                  <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-success-container text-on-success-container font-body text-label-sm">Live</span>
-                </div>
-                <h3 data-design-text-token="headline-sm" class="font-headline text-headline-sm text-light-on-surface">Teacher Admin Panel</h3>
-                <p data-design-text-token="body-md" class="font-body text-body-md text-light-on-surface-variant">Approve student attendance, message parents, and submit locked faculty status.</p>
-              </header>
-              <footer class="pt-gutter-md border-t border-light-outline-variant">
-                <button type="button" class="w-full inline-flex items-center justify-center gap-gutter-sm px-4 py-2.5 rounded bg-light-primary text-light-on-primary font-body text-label-lg hover:bg-light-primary-container transition-colors duration-state-change">
-                  <span data-design-text-token="label-lg">Open Teacher Panel</span>
-                  <span class="material-symbols-outlined text-lg" aria-hidden="true">arrow_forward</span>
-                </button>
-              </footer>
-            </article>
-
-            <!-- COMPONENT: card-action -->
-            <article data-component-id="card-action" data-component-type="card" data-component-variant="action" class="h-full bg-light-surface-container-lowest border border-light-outline-variant rounded-md p-gutter-lg shadow-sm flex flex-col justify-between gap-gutter-lg">
-              <header class="flex flex-col gap-gutter-sm">
-                <div class="flex items-center justify-between">
-                  <span class="w-10 h-10 rounded bg-light-surface-variant text-light-primary flex items-center justify-center">
-                    <span class="material-symbols-outlined" aria-hidden="true">admin_panel_settings</span>
-                  </span>
-                  <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-success-container text-on-success-container font-body text-label-sm">Live</span>
-                </div>
-                <h3 data-design-text-token="headline-sm" class="font-headline text-headline-sm text-light-on-surface">Super Admin Dashboard</h3>
-                <p data-design-text-token="body-md" class="font-body text-body-md text-light-on-surface-variant">Approve teacher attendance, manage salaries, and update principal details.</p>
-              </header>
-              <footer class="pt-gutter-md border-t border-light-outline-variant">
-                <button type="button" class="w-full inline-flex items-center justify-center gap-gutter-sm px-4 py-2.5 rounded bg-light-primary text-light-on-primary font-body text-label-lg hover:bg-light-primary-container transition-colors duration-state-change">
-                  <span data-design-text-token="label-lg">Open Super Admin</span>
-                  <span class="material-symbols-outlined text-lg" aria-hidden="true">arrow_forward</span>
-                </button>
-              </footer>
-            </article>
-          </div>
         </div>
       </section>
 
@@ -526,7 +433,6 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
           <a href="#overview" data-design-text-token="label-lg" class="font-body text-label-lg text-light-on-surface-variant hover:text-light-primary">Overview</a>
           <a href="#milestones" data-design-text-token="label-lg" class="font-body text-label-lg text-light-on-surface-variant hover:text-light-primary">Milestones</a>
           <a href="#details" data-design-text-token="label-lg" class="font-body text-label-lg text-light-on-surface-variant hover:text-light-primary">Campus Details</a>
-          <a href="#portals" data-design-text-token="label-lg" class="font-body text-label-lg text-light-on-surface-variant hover:text-light-primary">Portals</a>
         </div>
       </div>
     </footer>
@@ -560,4 +466,4 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
   </script>
 
 
-<script type="module" src="app.js"></script></body></html>
+<script type="module" src="/app.js"></script></body></html>

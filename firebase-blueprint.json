@@ -55,24 +55,109 @@
     },
     "Student": {
       "title": "Student",
-      "description": "Student roster entry linked optionally to student and parent user UIDs.",
+      "description": "Staff-only student roster record including registration number and parent CNIC.",
       "type": "object",
       "properties": {
         "name": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "regNo": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "regKey": { "type": "string", "pattern": "^[A-Z0-9_\\-]+$", "maxLength": 40 },
         "roll": { "type": "string", "minLength": 1, "maxLength": 20 },
-        "className": { "type": "string", "maxLength": 40 },
+        "className": { "type": "string", "minLength": 1, "maxLength": 40 },
         "parentName": { "type": "string", "maxLength": 100 },
+        "parentCnic": { "type": "string", "maxLength": 20 },
+        "cnicKey": { "type": "string", "maxLength": 20 },
         "userId": { "type": "string", "maxLength": 128 },
         "parentId": { "type": "string", "maxLength": 128 },
         "createdBy": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
-      "required": ["name", "roll", "className", "parentName", "userId", "parentId", "createdBy", "createdAt", "updatedAt"]
+      "required": ["name", "regNo", "regKey", "roll", "className", "parentName", "parentCnic", "cnicKey", "userId", "parentId", "createdBy", "createdAt", "updatedAt"]
+    },
+    "StudentLookup": {
+      "title": "StudentLookup",
+      "description": "No-list lookup record mapping normalized registration number to studentId (zero PII).",
+      "type": "object",
+      "properties": {
+        "studentId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "regNo": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "roll": { "type": "string", "minLength": 1, "maxLength": 20 },
+        "className": { "type": "string", "maxLength": 40 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["studentId", "regNo", "name", "roll", "className", "updatedAt"]
+    },
+    "ParentLookup": {
+      "title": "ParentLookup",
+      "description": "No-list lookup record mapping normalized 13-digit CNIC key to linked student IDs.",
+      "type": "object",
+      "properties": {
+        "cnicKey": { "type": "string", "pattern": "^[0-9]{13}$", "maxLength": 13 },
+        "parentName": { "type": "string", "maxLength": 100 },
+        "studentIds": { "type": "array" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["cnicKey", "parentName", "studentIds", "updatedAt"]
+    },
+    "PortalCard": {
+      "title": "PortalCard",
+      "description": "No-list compact attendance and remarks summary read by Student and Parent portals (no email/phone/CNIC).",
+      "type": "object",
+      "properties": {
+        "studentId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "regKey": { "type": "string", "pattern": "^[A-Z0-9_\\-]+$", "maxLength": 40 },
+        "regNo": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "roll": { "type": "string", "minLength": 1, "maxLength": 20 },
+        "className": { "type": "string", "maxLength": 40 },
+        "parentName": { "type": "string", "maxLength": 100 },
+        "presentCount": { "type": "integer" },
+        "absentCount": { "type": "integer" },
+        "rate": { "type": "string", "maxLength": 10 },
+        "todayDay": { "type": "string", "maxLength": 10 },
+        "todayStatus": { "type": "string", "maxLength": 20 },
+        "todayReason": { "type": "string", "maxLength": 300 },
+        "todayApproved": { "type": "boolean" },
+        "recentHistory": { "type": "array" },
+        "recentMessages": { "type": "array" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["studentId", "regKey", "regNo", "name", "roll", "className", "parentName", "presentCount", "absentCount", "rate", "todayDay", "todayStatus", "todayReason", "todayApproved", "recentHistory", "recentMessages", "updatedAt"]
+    },
+    "PortalRequest": {
+      "title": "PortalRequest",
+      "description": "Student-submitted daily attendance request authenticated by matching regKey.",
+      "type": "object",
+      "properties": {
+        "studentId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "regKey": { "type": "string", "pattern": "^[A-Z0-9_\\-]+$", "maxLength": 40 },
+        "day": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$", "maxLength": 10 },
+        "status": { "type": "string", "enum": ["present", "absent"] },
+        "reason": { "type": "string", "maxLength": 300 },
+        "approved": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["studentId", "regKey", "day", "status", "reason", "approved", "createdAt", "updatedAt"]
+    },
+    "PortalMessage": {
+      "title": "PortalMessage",
+      "description": "Parent-submitted message verified against the student's parent CNIC key.",
+      "type": "object",
+      "properties": {
+        "studentId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "cnicKey": { "type": "string", "pattern": "^[0-9]{13}$", "maxLength": 13 },
+        "senderName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "body": { "type": "string", "minLength": 1, "maxLength": 1000 },
+        "synced": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["studentId", "cnicKey", "senderName", "body", "synced", "createdAt"]
     },
     "AttendanceRecord": {
       "title": "AttendanceRecord",
-      "description": "Daily student attendance submission and teacher approval record.",
+      "description": "Official daily student attendance record managed by teachers and super admin.",
       "type": "object",
       "properties": {
         "studentId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
@@ -136,7 +221,7 @@
     },
     "Message": {
       "title": "Message",
-      "description": "Direct parent-teacher remark or conversation message scoped to a student.",
+      "description": "Staff-visible parent-teacher remark or conversation message scoped to a student.",
       "type": "object",
       "properties": {
         "studentId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
@@ -164,49 +249,21 @@
     }
   },
   "firestore": {
-    "/school_settings/{settingId}": {
-      "schema": { "$ref": "#/entities/SchoolSetting" },
-      "description": "Public campus settings including principal name and contact phone."
-    },
-    "/profiles/{uid}": {
-      "schema": { "$ref": "#/entities/UserProfile" },
-      "description": "Private user account profiles with PII and assigned portal role."
-    },
-    "/directory/{uid}": {
-      "schema": { "$ref": "#/entities/DirectoryEntry" },
-      "description": "Non-PII display directory for staff and students."
-    },
-    "/admins/{uid}": {
-      "schema": { "$ref": "#/entities/AdminMarker" },
-      "description": "Trusted admin role marker documents."
-    },
-    "/students/{studentId}": {
-      "schema": { "$ref": "#/entities/Student" },
-      "description": "Student roster records linked to student and parent accounts."
-    },
-    "/attendance/{attId}": {
-      "schema": { "$ref": "#/entities/AttendanceRecord" },
-      "description": "Daily student attendance entries keyed by studentId_YYYY-MM-DD."
-    },
-    "/staff_attendance/{recId}": {
-      "schema": { "$ref": "#/entities/StaffAttendance" },
-      "description": "Daily teacher self-attendance entries keyed by teacherId_YYYY-MM-DD."
-    },
-    "/bank_accounts/{teacherId}": {
-      "schema": { "$ref": "#/entities/BankAccount" },
-      "description": "Private teacher salary payout account details."
-    },
-    "/salaries/{salId}": {
-      "schema": { "$ref": "#/entities/SalaryRecord" },
-      "description": "Monthly teacher salary status and receipt metadata."
-    },
-    "/messages/{msgId}": {
-      "schema": { "$ref": "#/entities/Message" },
-      "description": "Parent-teacher messages and daily remarks linked to students."
-    },
-    "/meta/{metaId}": {
-      "schema": { "$ref": "#/entities/SeedMeta" },
-      "description": "One-time sample data initialization flags."
-    }
+    "/school_settings/{settingId}": { "schema": { "$ref": "#/entities/SchoolSetting" }, "description": "Public campus settings." },
+    "/profiles/{uid}": { "schema": { "$ref": "#/entities/UserProfile" }, "description": "Private user account profiles." },
+    "/directory/{uid}": { "schema": { "$ref": "#/entities/DirectoryEntry" }, "description": "Non-PII staff display directory." },
+    "/admins/{uid}": { "schema": { "$ref": "#/entities/AdminMarker" }, "description": "Trusted admin role markers." },
+    "/students/{studentId}": { "schema": { "$ref": "#/entities/Student" }, "description": "Staff-only student records with registration # and parent CNIC." },
+    "/student_lookup/{regKey}": { "schema": { "$ref": "#/entities/StudentLookup" }, "description": "Exact-key lookup for Student Portal via registration number." },
+    "/parent_lookup/{cnicKey}": { "schema": { "$ref": "#/entities/ParentLookup" }, "description": "Exact-key lookup for Parents Portal via CNIC." },
+    "/portal_cards/{studentId}": { "schema": { "$ref": "#/entities/PortalCard" }, "description": "Compact non-PII portal summary for Student and Parents portals." },
+    "/portal_requests/{reqId}": { "schema": { "$ref": "#/entities/PortalRequest" }, "description": "Daily attendance requests submitted by students via registration number." },
+    "/portal_messages/{msgId}": { "schema": { "$ref": "#/entities/PortalMessage" }, "description": "Messages submitted by parents verified via CNIC." },
+    "/attendance/{attId}": { "schema": { "$ref": "#/entities/AttendanceRecord" }, "description": "Official student attendance records." },
+    "/staff_attendance/{recId}": { "schema": { "$ref": "#/entities/StaffAttendance" }, "description": "Teacher self-attendance submissions." },
+    "/bank_accounts/{teacherId}": { "schema": { "$ref": "#/entities/BankAccount" }, "description": "Private teacher salary payout accounts." },
+    "/salaries/{salId}": { "schema": { "$ref": "#/entities/SalaryRecord" }, "description": "Monthly teacher salary status." },
+    "/messages/{msgId}": { "schema": { "$ref": "#/entities/Message" }, "description": "Teacher-parent messages and daily remarks." },
+    "/meta/{metaId}": { "schema": { "$ref": "#/entities/SeedMeta" }, "description": "One-time sample seeding flags." }
   }
 }

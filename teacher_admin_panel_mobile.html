@@ -229,6 +229,34 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
         </div>
       </section>
 
+      <!-- Class Selector & Add Student -->
+      <article class="bg-light-surface-container-lowest border border-light-outline-variant rounded-md p-gutter-md shadow-sm flex flex-col gap-gutter-sm">
+        <div class="flex items-center justify-between gap-2">
+          <span class="font-headline text-title-md text-light-on-surface">Class &amp; Add Student</span>
+          <select id="m-teacher-class-select" aria-label="Select Class" class="rounded border border-light-outline-variant bg-light-surface px-2.5 py-1 text-xs">
+            <option value="ALL">All Classes</option>
+            <option value="Class 1-A">Class 1-A</option>
+            <option value="Class 2-A">Class 2-A</option>
+            <option value="Class 3-A">Class 3-A</option>
+            <option value="Class 4-A">Class 4-A</option>
+            <option value="Class 5-A">Class 5-A</option>
+            <option value="Class 6-A">Class 6-A</option>
+            <option value="Class 7-A">Class 7-A</option>
+            <option value="Class 8-A">Class 8-A</option>
+            <option value="Class 9-A" selected>Class 9-A</option>
+            <option value="Class 10-A">Class 10-A</option>
+          </select>
+        </div>
+        <div class="grid grid-cols-2 gap-gutter-sm">
+          <input id="m-new-stu-name" type="text" placeholder="Student Name" class="rounded border border-light-outline-variant bg-light-surface px-3 py-2 text-sm">
+          <input id="m-new-stu-reg" type="text" placeholder="Reg # (e.g. REG-1005)" class="rounded border border-light-outline-variant bg-light-surface px-3 py-2 text-sm font-mono">
+          <input id="m-new-stu-roll" type="text" placeholder="Roll # (e.g. #33)" class="rounded border border-light-outline-variant bg-light-surface px-3 py-2 text-sm font-mono">
+          <input id="m-new-stu-parent" type="text" placeholder="Parent Name" class="rounded border border-light-outline-variant bg-light-surface px-3 py-2 text-sm">
+        </div>
+        <input id="m-new-stu-cnic" type="text" placeholder="Parent CNIC (e.g. 61101-1234567-1)" class="rounded border border-light-outline-variant bg-light-surface px-3 py-2 text-sm font-mono">
+        <button id="m-add-student-btn" type="button" class="w-full py-2 rounded bg-light-primary text-light-on-primary font-body text-label-lg">+ Add Student</button>
+      </article>
+
       <!-- Student Roster & Approvals -->
       <section class="flex flex-col gap-gutter-sm">
         <h2 data-design-text-token="headline-sm" class="font-headline text-headline-sm text-light-on-surface">Student Approvals &amp; Details</h2>
@@ -238,7 +266,7 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
             <div class="flex items-center justify-between gap-gutter-sm">
               <div class="flex flex-col">
                 <span data-design-text-token="title-md" class="font-body text-title-md text-light-on-surface">Ayesha Khan (#14)</span>
-                <span data-design-text-token="label-sm" class="font-body text-label-sm text-light-on-surface-variant">22 Present • 2 Chhutti • 91.7%</span>
+                <span data-design-text-token="label-sm" class="font-body text-label-sm text-light-on-surface-variant">22 Present • 2 Absent • 91.7%</span>
               </div>
               <span class="m-pill px-2.5 py-0.5 rounded-full bg-warning-container text-on-warning-container font-body text-label-sm">Pending</span>
             </div>
@@ -252,7 +280,7 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
             <div class="flex items-center justify-between gap-gutter-sm">
               <div class="flex flex-col">
                 <span data-design-text-token="title-md" class="font-body text-title-md text-light-on-surface">Hamza Tariq (#08)</span>
-                <span data-design-text-token="label-sm" class="font-body text-label-sm text-light-on-surface-variant">19 Present • 5 Chhutti • 79.2%</span>
+                <span data-design-text-token="label-sm" class="font-body text-label-sm text-light-on-surface-variant">19 Present • 5 Absent • 79.2%</span>
               </div>
               <span class="m-pill px-2.5 py-0.5 rounded-full bg-light-error-container text-light-on-error-container font-body text-label-sm">Absent</span>
             </div>
@@ -277,4 +305,4 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
   
 
 
-<script type="module" src="app.js"></script></body></html>
+<script type="module" src="/app.js"></script></body></html>

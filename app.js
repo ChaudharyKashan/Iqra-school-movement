@@ -8,6 +8,7 @@ import {
 } from 'https://www.gstatic.com/firebasejs/11.4.0/firebase-auth.js';
 import {
   addDoc,
+  arrayUnion,
   collection,
   deleteDoc,
   doc,
@@ -30,6 +31,18 @@ const DEFAULT_PRINCIPAL = {
   principalName: 'Farooq Azam',
   principalPhone: '+923095149071',
 };
+const CLASSES = [
+  'Class 1-A',
+  'Class 2-A',
+  'Class 3-A',
+  'Class 4-A',
+  'Class 5-A',
+  'Class 6-A',
+  'Class 7-A',
+  'Class 8-A',
+  'Class 9-A',
+  'Class 10-A',
+];
 
 const OperationType = {
   CREATE: 'create',
@@ -40,34 +53,25 @@ const OperationType = {
   WRITE: 'write',
 };
 
-const page = location.pathname.split('/').pop() || 'index.html';
-const isPublic = /public_website/.test(page);
-const isStudentPage = /^student/.test(page);
-const isParentsPage = /^parents/.test(page);
-const isTeacherPage = /^teacher/.test(page);
-const isSuperPage = /^super/.test(page);
-const isMobile = () => window.innerWidth < 768;
+const pathClean =
+  location.pathname.replace(/\/+$/, '').split('/').pop() || 'index.html';
+const isPublic =
+  /public_website/.test(pathClean) ||
+  pathClean === 'index.html' ||
+  pathClean === '';
+const isStudentPage = /^student/.test(pathClean);
+const isParentsPage = /^parents?/.test(pathClean);
+const isTeacherPage = /^teacher/.test(pathClean);
+const isSuperPage = /^(super|admin)/.test(pathClean);
 
-const portalHref = (key) => {
-  const map = {
-    home: 'iqra_school_movement_public_website',
-    student: 'student_portal',
-    parents: 'parents_portal',
-    teacher: 'teacher_admin_panel',
-    super: 'super_teacher_principal_farooq_azam',
-  };
-  return `${map[key]}${isMobile() ? '_mobile' : '_desktop'}.html`;
-};
-
-const needRoles = isStudentPage
-  ? ['student', 'admin']
-  : isParentsPage
-    ? ['parent', 'admin']
-    : isTeacherPage
-      ? ['teacher', 'admin']
-      : isSuperPage
-        ? ['admin']
-        : [];
+const portalHref = (key) =>
+  ({
+    home: '/',
+    student: '/student',
+    parents: '/parent',
+    teacher: '/teacher',
+    super: '/super-admin',
+  })[key] || '/';
 
 const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Karachi' });
 const month = `${today.slice(0, 8)}01`;
@@ -81,10 +85,26 @@ const setText = (id, v) => {
   const el = $(id);
   if (el) el.textContent = v;
 };
-const setHtml = (id, v) => {
-  const el = $(id);
-  if (el) el.innerHTML = v;
+
+// Normalize Registration Number -> strict uppercase key matching ^[A-Z0-9_-]+$
+const normalizeRegKey = (raw) =>
+  String(raw ?? '')
+    .toUpperCase()
+    .replace(/[^A-Z0-9_-]/g, '')
+    .slice(0, 40);
+
+// Normalize CNIC -> 13 digits only
+const normalizeCnicKey = (raw) =>
+  String(raw ?? '')
+    .replace(/\D/g, '')
+    .slice(0, 13);
+
+const formatCnicDisplay = (raw) => {
+  const d = normalizeCnicKey(raw);
+  if (d.length === 13) return `${d.slice(0, 5)}-${d.slice(5, 12)}-${d.slice(12)}`;
+  return clamp(raw, 20);
 };
+
 const formatDay = (d) => {
   if (!d) return '';
   const dt = new Date(`${d}T00:00:00`);
@@ -95,6 +115,7 @@ const formatDay = (d) => {
     year: 'numeric',
   });
 };
+
 const formatTime = (ts) => {
   if (!ts) return '';
   const dt = ts.toDate ? ts.toDate() : new Date(ts);
@@ -105,7 +126,6 @@ const formatTime = (ts) => {
   });
 };
 
-// Lightweight toast notification (replaces window.alert inside iframes)
 function toast(message, kind = 'info') {
   let host = $('iqra-toast-host');
   if (!host) {
@@ -127,28 +147,25 @@ function toast(message, kind = 'info') {
   setTimeout(() => {
     el.style.opacity = '0';
     setTimeout(() => el.remove(), 250);
-  }, 3600);
+  }, 3800);
 }
 
-// Portal launcher button delegation (works on public website & everywhere)
-document.addEventListener('click', (e) => {
-  const btn = e.target.closest('button');
-  if (!btn) return;
-  const match = btn.textContent.match(/Open (Student|Parents|Teacher|Super)/);
-  if (match) {
-    const targetKey = {
-      Student: 'student',
-      Parents: 'parents',
-      Teacher: 'teacher',
-      Super: 'super',
-    }[match[1]];
-    location.href = portalHref(targetKey);
-  }
-});
+const attLabel = (x) => {
+  if (!x) return 'Pending Today';
+  const base = x.status === 'present' ? 'Present' : 'Absent';
+  return x.approved ? `Approved ${base}` : `${base} (Pending)`;
+};
+
+const pillClasses = (x) => {
+  if (!x || !x.approved) return 'bg-warning-container text-on-warning-container';
+  return x.status === 'present'
+    ? 'bg-success-container text-on-success-container'
+    : 'bg-light-error-container text-light-on-error-container';
+};
 
 // Initialize Firebase SDK from /firebase-applet-config.json
 const cfg = await fetch('/firebase-applet-config.json').then((r) => {
-  if (!r.ok) throw new Error('Unable to load Firebase config');
+  if (!r.ok) throw new Error('Unable to load Firebase configuration');
   return r.json();
 });
 const app = initializeApp(cfg);
@@ -166,9 +183,9 @@ function handleFirestoreError(error, operationType, path) {
       isAnonymous: auth.currentUser?.isAnonymous,
       tenantId: auth.currentUser?.tenantId,
       providerInfo:
-        auth.currentUser?.providerData?.map((provider) => ({
-          providerId: provider.providerId,
-          email: provider.email,
+        auth.currentUser?.providerData?.map((p) => ({
+          providerId: p.providerId,
+          email: p.email,
         })) || [],
     },
     operationType,
@@ -187,25 +204,21 @@ async function testConnection() {
     }
   }
 }
-if (typeof window !== 'undefined') {
-  testConnection();
-}
+if (typeof window !== 'undefined') testConnection();
 
-// Public school settings loader (non-PII campus display info)
 let principal = { ...DEFAULT_PRINCIPAL };
 async function loadPrincipalSettings() {
   try {
     const snap = await getDoc(doc(db, 'school_settings', 'principal'));
     if (snap.exists()) {
-      const data = snap.data();
+      const d = snap.data();
       principal = {
-        schoolName: data.schoolName || DEFAULT_PRINCIPAL.schoolName,
-        principalName: data.principalName || DEFAULT_PRINCIPAL.principalName,
-        principalPhone: data.principalPhone || DEFAULT_PRINCIPAL.principalPhone,
+        schoolName: d.schoolName || DEFAULT_PRINCIPAL.schoolName,
+        principalName: d.principalName || DEFAULT_PRINCIPAL.principalName,
+        principalPhone: d.principalPhone || DEFAULT_PRINCIPAL.principalPhone,
       };
     }
   } catch (err) {
-    // Public fallback stays intact if settings doc is not created yet
     if (err instanceof Error && err.message.includes('offline')) {
       console.warn('Firestore offline while loading principal settings.');
     }
@@ -240,10 +253,11 @@ function applyPrincipalToDOM() {
   if ($('m-sa-phone-in')) $('m-sa-phone-in').value = principal.principalPhone;
 }
 
-// Public website only needs live principal info + working milestone/menu tabs
+// =========================================================================
+// 1. PUBLIC WEBSITE (No portal links visible; English only)
+// =========================================================================
 if (isPublic) {
   await loadPrincipalSettings();
-  // Ensure milestone tabs always work cleanly on both desktop & mobile
   const tabs = document.querySelectorAll('.milestone-tab');
   const cards = document.querySelectorAll('.milestone-card');
   if (tabs.length && cards.length) {
@@ -276,505 +290,224 @@ if (isPublic) {
       });
     });
   }
-} else {
-  // ---------------- Portal Runtime ----------------
-  let currentUser = null;
-  let me = null;
-  let selectedStudentId = null;
-  let activeStudentLogFilter = 'all';
-  let activeFacultyFilter = 'all';
-  let activeSuperTab = 'roles';
-  let pendingReceipts = {}; // teacherId -> filename
+}
 
-  let state = {
-    students: [],
-    attendance: [],
-    messages: [],
-    directory: [],
-    profiles: [],
-    staffAttendance: [],
-    bankAccounts: [],
-    salaries: [],
-  };
+// =========================================================================
+// SHARED PORTAL CHROME (Top bar + Overlay)
+// =========================================================================
+function createPortalBar(logoutLabel, onLogout, showAdminLinks = false) {
+  if ($('iqra-portal-bar')) return;
+  const bar = document.createElement('div');
+  bar.id = 'iqra-portal-bar';
+  bar.className =
+    'bg-[#003733] text-white text-xs sm:text-sm px-3 sm:px-6 py-2 flex flex-wrap items-center justify-between gap-2 border-b border-teal-900';
+  const linkCls = (active) =>
+    `px-2.5 py-1 rounded transition-colors ${
+      active
+        ? 'bg-teal-500 text-white font-semibold'
+        : 'text-teal-100 hover:bg-teal-800 hover:text-white'
+    }`;
+  bar.innerHTML = `
+    <nav class="flex flex-wrap items-center gap-1" aria-label="Portal Navigation">
+      <a href="${portalHref('home')}" class="${linkCls(false)}">&larr; Home</a>
+      ${
+        showAdminLinks
+          ? `<span id="iqra-admin-links" hidden class="flex flex-wrap items-center gap-1">
+              <a href="${portalHref('student')}" class="${linkCls(isStudentPage)}">Student</a>
+              <a href="${portalHref('parents')}" class="${linkCls(isParentsPage)}">Parents</a>
+              <a href="${portalHref('teacher')}" class="${linkCls(isTeacherPage)}">Teacher</a>
+              <a href="${portalHref('super')}" class="${linkCls(isSuperPage)}">Super Admin</a>
+            </span>`
+          : ''
+      }
+    </nav>
+    <div class="flex items-center gap-2">
+      <span id="iqra-bar-user" class="text-teal-100 hidden sm:inline"></span>
+      <button id="iqra-bar-logout" type="button" hidden class="px-2.5 py-1 rounded bg-white/15 hover:bg-white/25 text-white font-medium">${esc(logoutLabel)}</button>
+    </div>
+  `;
+  document.body.insertAdjacentElement('afterbegin', bar);
+  $('iqra-bar-logout')?.addEventListener('click', onLogout);
+}
 
-  // Inject clean top portal switcher bar so ALL tabs/portals are easy to switch
-  function injectPortalNavBar() {
-    if ($('iqra-portal-bar')) return;
-    const bar = document.createElement('div');
-    bar.id = 'iqra-portal-bar';
-    bar.className =
-      'bg-[#003733] text-white text-xs sm:text-sm px-3 sm:px-6 py-2 flex flex-wrap items-center justify-between gap-2 border-b border-teal-900';
-    const linkCls = (active) =>
-      `px-2.5 py-1 rounded transition-colors ${
-        active
-          ? 'bg-teal-500 text-white font-semibold'
-          : 'text-teal-100 hover:bg-teal-800 hover:text-white'
-      }`;
-    bar.innerHTML = `
-      <nav class="flex flex-wrap items-center gap-1" aria-label="Portal Switcher">
-        <a href="${portalHref('home')}" class="${linkCls(false)}">← Home</a>
-        <a href="${portalHref('student')}" class="${linkCls(isStudentPage)}">Student</a>
-        <a href="${portalHref('parents')}" class="${linkCls(isParentsPage)}">Parents</a>
-        <a href="${portalHref('teacher')}" class="${linkCls(isTeacherPage)}">Teacher</a>
-        <a href="${portalHref('super')}" class="${linkCls(isSuperPage)}">Super Admin</a>
-      </nav>
-      <div class="flex items-center gap-2">
-        <span id="iqra-bar-user" class="text-teal-100 hidden sm:inline"></span>
-        <button id="iqra-bar-logout" type="button" class="px-2.5 py-1 rounded bg-white/15 hover:bg-white/25 text-white font-medium">Sign Out</button>
-      </div>
-    `;
-    document.body.insertAdjacentElement('afterbegin', bar);
-    $('iqra-bar-logout')?.addEventListener('click', async () => {
-      await signOut(auth);
-      location.href = portalHref('home');
-    });
+function getVeil() {
+  let veil = $('iqra-auth-veil');
+  if (!veil) {
+    veil = document.createElement('div');
+    veil.id = 'iqra-auth-veil';
+    veil.className =
+      'fixed inset-0 z-[990] bg-[#F7FAF8] text-[#181C1C] flex items-center justify-center p-6';
+    document.body.appendChild(veil);
   }
-  injectPortalNavBar();
+  return veil;
+}
 
-  // Auth Gate Overlay (Google Sign-In only)
-  const veil = document.createElement('div');
-  veil.id = 'iqra-auth-veil';
-  veil.className =
-    'fixed inset-0 z-[990] bg-[#F7FAF8] text-[#181C1C] flex items-center justify-center p-6';
-  document.body.appendChild(veil);
+function showLoading(msg = 'Loading...') {
+  const veil = getVeil();
+  veil.hidden = false;
+  veil.innerHTML = `
+    <div class="bg-white border border-[#BDC9C6] rounded-xl shadow-sm p-8 max-w-md w-full text-center flex flex-col gap-3">
+      <div class="w-10 h-10 mx-auto rounded-full border-4 border-[#D9E5E2] border-t-[#005C55] animate-spin"></div>
+      <p class="font-semibold text-[#005C55]">${esc(msg)}</p>
+    </div>
+  `;
+}
 
-  function showLoading(msg = 'لوڈ ہو رہا ہے… / Loading...') {
+// =========================================================================
+// 2. STUDENT PORTAL (/student) — Open via Registration Number
+// =========================================================================
+if (isStudentPage) {
+  let activeStudent = null;
+  let activeRegKey = '';
+  let activeFilter = 'all';
+  let localTodayReq = null;
+
+  const SESSION_KEY = 'iqra_student_reg';
+
+  createPortalBar('Switch Student', () => {
+    sessionStorage.removeItem(SESSION_KEY);
+    activeStudent = null;
+    activeRegKey = '';
+    localTodayReq = null;
+    if ($('iqra-bar-logout')) $('iqra-bar-logout').hidden = true;
+    setText('iqra-bar-user', '');
+    showRegLogin();
+  });
+
+  function showRegLogin(errorMsg = '') {
+    const veil = getVeil();
     veil.hidden = false;
-    veil.innerHTML = `
-      <div class="bg-white border border-[#BDC9C6] rounded-xl shadow-sm p-8 max-w-md w-full text-center flex flex-col gap-3">
-        <div class="w-10 h-10 mx-auto rounded-full border-4 border-[#D9E5E2] border-t-[#005C55] animate-spin"></div>
-        <p class="font-semibold text-[#005C55]">${esc(msg)}</p>
-      </div>
-    `;
-  }
-
-  function showLoginScreen(errorMsg = '', pendingMode = false) {
-    veil.hidden = false;
-    const portalName = isStudentPage
-      ? 'Student Portal'
-      : isParentsPage
-        ? 'Parents Portal'
-        : isTeacherPage
-          ? 'Teacher Admin Panel'
-          : 'Super Admin Control';
     veil.innerHTML = `
       <div class="bg-white border border-[#BDC9C6] rounded-xl shadow-sm p-8 max-w-md w-full flex flex-col gap-4">
         <div class="flex items-center gap-3">
           <div class="w-11 h-11 rounded-lg bg-[#005C55] text-white flex items-center justify-center font-bold text-lg">IQ</div>
           <div>
-            <h1 class="font-bold text-lg text-[#181C1C]">Iqra School Movement</h1>
-            <p class="text-xs text-[#005C55] font-medium">${esc(portalName)}</p>
+            <h1 class="font-bold text-lg text-[#181C1C]">Student Portal</h1>
+            <p class="text-xs text-[#005C55] font-medium">Iqra School Movement</p>
           </div>
         </div>
-        ${
-          errorMsg
-            ? `<div class="rounded-lg border border-red-200 bg-red-50 text-red-800 text-sm p-3">${esc(errorMsg)}</div>`
-            : ''
-        }
-        ${
-          pendingMode
-            ? `
-              <div class="rounded-lg border border-amber-200 bg-amber-50 text-amber-900 text-sm p-3 flex flex-col gap-1">
-                <strong>آپ کا اکاؤنٹ زیرِ منظوری ہے (Role Pending)</strong>
-                <span>Signed in as <b>${esc(currentUser?.email || '')}</b>. Please ask Principal / Super Admin to assign your role (Student, Parent, or Teacher).</span>
-              </div>
-              <div class="flex gap-2">
-                <button id="iqra-refresh-btn" type="button" class="flex-1 py-2.5 px-4 rounded-lg bg-[#005C55] text-white font-semibold hover:bg-[#0F766E]">Refresh Status</button>
-                <button id="iqra-signout-btn" type="button" class="py-2.5 px-4 rounded-lg border border-[#BDC9C6] text-[#181C1C] font-medium hover:bg-[#F1F4F3]">Sign Out</button>
-              </div>
-            `
-            : `
-              <p class="text-sm text-[#3E4947]">
-                Sign in with your Google account to access this portal securely.
-                <br><span class="text-xs text-[#6E7977]">پورٹل کھولنے کے لیے گوگل اکاؤنٹ سے سائن ان کریں۔</span>
-              </p>
-              <button id="iqra-google-btn" type="button" class="w-full py-2.5 px-4 rounded-lg bg-[#005C55] text-white font-semibold hover:bg-[#0F766E] flex items-center justify-center gap-2">
-                <span>Sign in with Google</span>
-              </button>
-            `
-        }
-        <a href="${portalHref('home')}" class="text-center text-sm text-[#005C55] hover:underline pt-1">← Back to School Website</a>
+        <p class="text-sm text-[#3E4947]">Enter your <strong>Registration Number</strong> (from the school register) to open your attendance portal.</p>
+        ${errorMsg ? `<div class="rounded-lg border border-red-200 bg-red-50 text-red-800 text-sm p-3">${esc(errorMsg)}</div>` : ''}
+        <form id="iqra-reg-form" class="flex flex-col gap-3">
+          <div class="flex flex-col gap-1">
+            <label for="iqra-reg-input" class="text-xs font-semibold text-[#3E4947]">Registration Number</label>
+            <input id="iqra-reg-input" type="text" required placeholder="e.g. REG-1001" class="w-full rounded-lg border border-[#BDC9C6] bg-[#F7FAF8] px-3.5 py-2.5 font-mono text-sm uppercase focus:border-[#005C55] focus:ring-1 focus:ring-[#005C55]">
+          </div>
+          <button type="submit" class="w-full py-2.5 px-4 rounded-lg bg-[#005C55] text-white font-semibold hover:bg-[#0F766E]">Open My Portal</button>
+        </form>
+        <a href="/" class="text-center text-sm text-[#005C55] hover:underline pt-1">&larr; Back to School Website</a>
       </div>
     `;
-    $('iqra-google-btn')?.addEventListener('click', async () => {
-      try {
-        await signInWithPopup(auth, googleProvider);
-      } catch (err) {
-        const msg = err instanceof Error ? err.message : String(err);
-        showLoginScreen(`Sign-in failed: ${msg}`);
-      }
-    });
-    $('iqra-refresh-btn')?.addEventListener('click', () => bootForUser(currentUser));
-    $('iqra-signout-btn')?.addEventListener('click', async () => {
-      await signOut(auth);
+    $('iqra-reg-form')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      await openStudentByReg(val('iqra-reg-input'));
     });
   }
 
-  showLoading();
-
-  const isBootstrapped = (user) =>
-    Boolean(
-      user?.emailVerified &&
-        user.email?.toLowerCase() === BOOTSTRAPPED_ADMIN_EMAIL
-    );
-
-  async function ensureProfile(user) {
-    const profileRef = doc(db, 'profiles', user.uid);
-    const dirRef = doc(db, 'directory', user.uid);
-    let profileSnap;
+  async function openStudentByReg(rawReg) {
+    const regKey = normalizeRegKey(rawReg);
+    if (!regKey) {
+      return showRegLogin('Please enter a valid Registration Number (letters/numbers).');
+    }
+    showLoading('Checking Registration Number...');
     try {
-      profileSnap = await getDoc(profileRef);
-    } catch (err) {
-      handleFirestoreError(err, OperationType.GET, `profiles/${user.uid}`);
-    }
+      const lookupSnap = await getDoc(doc(db, 'student_lookup', regKey));
+      if (!lookupSnap.exists()) {
+        sessionStorage.removeItem(SESSION_KEY);
+        return showRegLogin(`No student found with Registration Number "${rawReg}". Please ask your class teacher to add you first.`);
+      }
+      const lookup = lookupSnap.data();
+      const cardSnap = await getDoc(doc(db, 'portal_cards', lookup.studentId));
+      if (!cardSnap.exists()) {
+        return showRegLogin('Student record is being initialized. Please ask your teacher to refresh.');
+      }
+      activeStudent = cardSnap.data();
+      activeRegKey = regKey;
+      sessionStorage.setItem(SESSION_KEY, regKey);
 
-    const adminFlag = isBootstrapped(user);
-    if (!profileSnap.exists()) {
-      const fullName = clamp(
-        user.displayName || user.email?.split('@')[0] || 'Iqra User',
-        100
-      );
-      const role = adminFlag ? 'admin' : 'pending';
-      const wing = adminFlag ? 'Principal Office' : '';
+      // Check if student already submitted a pending request today
       try {
-        await setDoc(profileRef, {
-          uid: user.uid,
-          fullName,
-          email: clamp(user.email || '', 150),
-          phone: '',
-          role,
-          wing,
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-        });
-      } catch (err) {
-        handleFirestoreError(err, OperationType.CREATE, `profiles/${user.uid}`);
+        const reqSnap = await getDoc(doc(db, 'portal_requests', `${lookup.studentId}_${today}`));
+        localTodayReq = reqSnap.exists() ? reqSnap.data() : null;
+      } catch {
+        localTodayReq = null;
       }
-      try {
-        await setDoc(dirRef, {
-          uid: user.uid,
-          fullName,
-          role,
-          wing,
-          updatedAt: serverTimestamp(),
-        });
-      } catch (err) {
-        handleFirestoreError(err, OperationType.CREATE, `directory/${user.uid}`);
-      }
-      return {
-        uid: user.uid,
-        fullName,
-        email: user.email || '',
-        phone: '',
-        role,
-        wing,
-      };
-    }
 
-    const data = profileSnap.data();
-    // Ensure directory doc exists too (self-healing if previously missing)
-    try {
-      const dirSnap = await getDoc(dirRef);
-      if (!dirSnap.exists()) {
-        await setDoc(dirRef, {
-          uid: user.uid,
-          fullName: clamp(data.fullName || user.displayName || 'Iqra User', 100),
-          role: data.role || (adminFlag ? 'admin' : 'pending'),
-          wing: clamp(data.wing || '', 60),
-          updatedAt: serverTimestamp(),
-        });
-      }
+      await loadPrincipalSettings();
+      getVeil().hidden = true;
+      if ($('iqra-bar-logout')) $('iqra-bar-logout').hidden = false;
+      setText('iqra-bar-user', `${activeStudent.name} (${activeStudent.regNo})`);
+      renderStudentView();
     } catch (err) {
-      console.warn('Directory sync warning:', err);
-    }
-
-    // Bootstrapped admin always keeps admin privilege even if profile doc had pending
-    if (adminFlag && data.role !== 'admin') {
-      try {
-        await updateDoc(profileRef, {
-          role: 'admin',
-          updatedAt: serverTimestamp(),
-        });
-        await updateDoc(dirRef, {
-          role: 'admin',
-          updatedAt: serverTimestamp(),
-        });
-        data.role = 'admin';
-      } catch (err) {
-        console.warn('Admin role sync warning:', err);
-      }
-    }
-
-    return data;
-  }
-
-  async function safeList(colName, constraints, label) {
-    try {
-      const q = query(collection(db, colName), ...constraints);
-      const snap = await getDocs(q);
-      return snap.docs.map((d) => ({ id: d.id, ...d.data() }));
-    } catch (err) {
-      handleFirestoreError(err, OperationType.LIST, label || colName);
+      console.error(err);
+      showRegLogin('Could not load student record. Please check your internet connection and try again.');
     }
   }
 
-  async function loadAllData() {
-    await loadPrincipalSettings();
-    const isAdminUser = me.role === 'admin';
-    const isTeacherUser = me.role === 'teacher';
-    const isStaffUser = isAdminUser || isTeacherUser;
-
-    if (isAdminUser) {
-      const [
-        students,
-        attendance,
-        messages,
-        directory,
-        profiles,
-        staffAttendance,
-        bankAccounts,
-        salaries,
-      ] = await Promise.all([
-        safeList('students', [limit(100)]),
-        safeList('attendance', [limit(300)]),
-        safeList('messages', [limit(200)]),
-        safeList('directory', [limit(150)]),
-        safeList('profiles', [limit(150)]),
-        safeList('staff_attendance', [limit(150)]),
-        safeList('bank_accounts', [limit(100)]),
-        safeList('salaries', [limit(150)]),
-      ]);
-      state = {
-        students,
-        attendance,
-        messages,
-        directory,
-        profiles,
-        staffAttendance,
-        bankAccounts,
-        salaries,
-      };
-    } else if (isTeacherUser) {
-      const [
-        students,
-        attendance,
-        messages,
-        directory,
-        staffAttendance,
-        bankSnap,
-        salaries,
-      ] = await Promise.all([
-        safeList('students', [limit(100)]),
-        safeList('attendance', [limit(300)]),
-        safeList('messages', [limit(200)]),
-        safeList('directory', [limit(150)]),
-        safeList('staff_attendance', [where('teacherId', '==', me.uid), limit(50)]),
-        getDoc(doc(db, 'bank_accounts', me.uid)).catch((err) =>
-          handleFirestoreError(err, OperationType.GET, `bank_accounts/${me.uid}`)
-        ),
-        safeList('salaries', [where('teacherId', '==', me.uid), limit(24)]),
-      ]);
-      state = {
-        students,
-        attendance,
-        messages,
-        directory,
-        profiles: [me],
-        staffAttendance,
-        bankAccounts: bankSnap && bankSnap.exists() ? [{ id: bankSnap.id, ...bankSnap.data() }] : [],
-        salaries,
-      };
-    } else if (me.role === 'parent') {
-      const [students, attendance, messages, directory] = await Promise.all([
-        safeList('students', [where('parentId', '==', me.uid), limit(20)]),
-        safeList('attendance', [where('studentParentId', '==', me.uid), limit(100)]),
-        safeList('messages', [where('studentParentId', '==', me.uid), limit(100)]),
-        safeList('directory', [where('role', 'in', ['teacher', 'admin']), limit(50)]),
-      ]);
-      state = {
-        students,
-        attendance,
-        messages,
-        directory,
-        profiles: [me],
-        staffAttendance: [],
-        bankAccounts: [],
-        salaries: [],
-      };
-    } else if (me.role === 'student') {
-      const [students, attendance, messages, directory] = await Promise.all([
-        safeList('students', [where('userId', '==', me.uid), limit(10)]),
-        safeList('attendance', [where('studentUserId', '==', me.uid), limit(100)]),
-        safeList('messages', [where('studentUserId', '==', me.uid), limit(100)]),
-        safeList('directory', [where('role', 'in', ['teacher', 'admin']), limit(50)]),
-      ]);
-      state = {
-        students,
-        attendance,
-        messages,
-        directory,
-        profiles: [me],
-        staffAttendance: [],
-        bankAccounts: [],
-        salaries: [],
-      };
-    }
-
-    // Keep messages sorted chronologically
-    state.messages.sort((a, b) => {
-      const ta = a.createdAt?.toMillis ? a.createdAt.toMillis() : 0;
-      const tb = b.createdAt?.toMillis ? b.createdAt.toMillis() : 0;
-      return ta - tb;
-    });
-
-    // Keep students sorted by roll
-    state.students.sort((a, b) =>
-      String(a.roll || '').localeCompare(String(b.roll || ''), undefined, {
-        numeric: true,
-      })
-    );
-
-    if (!selectedStudentId || !state.students.some((s) => s.id === selectedStudentId)) {
-      selectedStudentId = state.students[0]?.id || null;
-    }
-
-    renderCurrentPortal();
-  }
-
-  const getSelectedStudent = () =>
-    state.students.find((s) => s.id === selectedStudentId) || state.students[0] || null;
-
-  const todayOf = (studentId) =>
-    state.attendance.find((a) => a.studentId === studentId && a.day === today) || null;
-
-  const attStats = (studentId) => {
-    const mine = state.attendance
-      .filter((a) => a.studentId === studentId)
-      .sort((a, b) => String(b.day).localeCompare(String(a.day)));
-    const present = mine.filter((x) => x.status === 'present').length;
-    const absent = mine.filter((x) => x.status === 'absent').length;
-    const approvedPresent = mine.filter((x) => x.approved && x.status === 'present').length;
-    const approvedAbsent = mine.filter((x) => x.approved && x.status === 'absent').length;
-    const total = present + absent;
-    const rate = total ? `${Math.round((1000 * present) / total) / 10}%` : '—';
-    return { mine, present, absent, approvedPresent, approvedAbsent, total, rate };
-  };
-
-  const attLabel = (x) => {
-    if (!x) return 'Pending Today';
-    const base = x.status === 'present' ? 'Present' : 'Absent';
-    return x.approved ? `Approved ${base}` : `${base} (Pending)`;
-  };
-
-  const pillClasses = (x) => {
-    if (!x || !x.approved) {
-      return 'bg-warning-container text-on-warning-container';
-    }
-    return x.status === 'present'
-      ? 'bg-success-container text-on-success-container'
-      : 'bg-light-error-container text-light-on-error-container';
-  };
-
-  function ensureStudentSelector(targetEl) {
-    if (!targetEl) return;
-    let wrap = $('iqra-student-picker-wrap');
-    if (state.students.length <= 1) {
-      wrap?.remove();
-      return;
-    }
-    if (!wrap) {
-      wrap = document.createElement('div');
-      wrap.id = 'iqra-student-picker-wrap';
-      wrap.className = 'flex items-center gap-2 text-sm';
-      targetEl.insertAdjacentElement('afterbegin', wrap);
-    }
-    wrap.innerHTML = `
-      <label for="iqra-student-picker" class="font-medium text-light-on-surface-variant">Student:</label>
-      <select id="iqra-student-picker" class="rounded border border-light-outline-variant bg-white px-3 py-1.5 text-sm text-light-on-surface">
-        ${state.students
-          .map(
-            (s) =>
-              `<option value="${esc(s.id)}" ${s.id === selectedStudentId ? 'selected' : ''}>${esc(s.name)} (${esc(s.roll)})</option>`
-          )
-          .join('')}
-      </select>
-    `;
-  }
-
-  function renderCurrentPortal() {
-    setText(
-      'iqra-bar-user',
-      `${me.fullName} • ${me.role.toUpperCase()}`
-    );
-    applyPrincipalToDOM();
-
-    if (isStudentPage) renderStudentPortal();
-    else if (isParentsPage) renderParentsPortal();
-    else if (isTeacherPage) renderTeacherPortal();
-    else if (isSuperPage) renderSuperPortal();
-  }
-
-  // ---------------- STUDENT PORTAL ----------------
-  function renderStudentPortal() {
-    const main = document.querySelector('main');
-    if (main) ensureStudentSelector(main);
-
-    const s = getSelectedStudent();
-    const todayRec = s ? todayOf(s.id) : null;
-    const stats = s ? attStats(s.id) : { mine: [], present: 0, absent: 0, rate: '—' };
+  function renderStudentView() {
+    if (!activeStudent) return;
+    const s = activeStudent;
 
     // Header name
     const headerSub = document.querySelector('header .font-mono');
-    if (headerSub && s) {
+    if (headerSub) {
       headerSub.previousElementSibling.textContent = s.name;
-      headerSub.textContent = `${s.className || 'Class'} • Roll ${s.roll}`;
-    } else if (headerSub && !s) {
-      headerSub.previousElementSibling.textContent = me.fullName;
-      headerSub.textContent = 'No student linked yet';
+      headerSub.textContent = `${s.className} • Roll ${s.roll} • Reg ${s.regNo}`;
     }
 
-    // Today status badge
+    // Decide today status (prefer approved card record, else pending student request)
+    let todayRec = null;
+    if (s.todayDay === today && s.todayStatus) {
+      todayRec = {
+        status: s.todayStatus,
+        reason: s.todayReason,
+        approved: Boolean(s.todayApproved),
+      };
+    }
+    if (localTodayReq && localTodayReq.day === today && (!todayRec || !todayRec.approved)) {
+      todayRec = {
+        status: localTodayReq.status,
+        reason: localTodayReq.reason,
+        approved: Boolean(localTodayReq.approved),
+      };
+    }
+
     const badge = $('today-status-badge') || $('m-status-badge');
     if (badge) {
       badge.className = `inline-flex items-center gap-1.5 px-3 py-1 rounded-full font-body text-label-sm shrink-0 ${pillClasses(todayRec)}`;
     }
-    setText('today-status-text', s ? attLabel(todayRec) : 'Not Linked');
-    setText('m-status-badge', s ? attLabel(todayRec) : 'Not Linked');
+    setText('today-status-text', attLabel(todayRec));
+    setText('m-status-badge', attLabel(todayRec));
 
-    // KPI Cards (Desktop)
-    setText('stat-rate', stats.rate);
-    setText('stat-present', String(stats.present));
-    setText('stat-absent', String(stats.absent));
-
-    // KPI Strip (Mobile)
+    // Summary counters
+    setText('stat-rate', s.rate || '—');
+    setText('stat-present', String(s.presentCount ?? 0));
+    setText('stat-absent', String(s.absentCount ?? 0));
     const mStrip = document.querySelector('section.grid.grid-cols-3');
-    if (mStrip && !isTeacherPage && !isParentsPage) {
+    if (mStrip) {
       const vals = mStrip.querySelectorAll('.font-headline');
       if (vals.length >= 3) {
-        vals[0].textContent = stats.rate;
-        vals[1].textContent = String(stats.present);
-        vals[2].textContent = String(stats.absent);
+        vals[0].textContent = s.rate || '—';
+        vals[1].textContent = String(s.presentCount ?? 0);
+        vals[2].textContent = String(s.absentCount ?? 0);
       }
     }
 
-    // Desktop attendance log table
+    // History table
+    const history = Array.isArray(s.recentHistory) ? s.recentHistory : [];
     const body = $('attendance-log-body');
     if (body) {
-      if (!s) {
-        body.innerHTML = `<tr><td colspan="4" class="py-6 px-4 text-center text-light-on-surface-variant">No student record linked yet. Admin can link or add students from the Super Admin dashboard.</td></tr>`;
-      } else if (stats.mine.length === 0) {
-        body.innerHTML = `<tr><td colspan="4" class="py-6 px-4 text-center text-light-on-surface-variant">No attendance records yet for ${esc(s.name)}. Mark today's attendance above!</td></tr>`;
+      if (history.length === 0) {
+        body.innerHTML = `<tr><td colspan="4" class="py-6 px-4 text-center text-light-on-surface-variant">No approved attendance records yet. Mark your attendance for today above.</td></tr>`;
       } else {
-        body.innerHTML = stats.mine
+        body.innerHTML = history
           .map(
             (x) => `
-          <tr data-status="${esc(x.status)}" ${activeStudentLogFilter !== 'all' && activeStudentLogFilter !== x.status ? 'hidden' : ''}>
+          <tr data-status="${esc(x.status)}" ${activeFilter !== 'all' && activeFilter !== x.status ? 'hidden' : ''}>
             <td class="py-3.5 px-4 font-mono text-mono-md text-light-on-surface tabular-nums">${esc(formatDay(x.day))}</td>
-            <td class="py-3.5 px-4">
-              <span class="inline-flex items-center px-2.5 py-0.5 rounded-full font-body text-label-sm ${pillClasses(x)}">${esc(x.status === 'present' ? 'Present' : 'Absent')}</span>
-            </td>
+            <td class="py-3.5 px-4"><span class="inline-flex items-center px-2.5 py-0.5 rounded-full font-body text-label-sm ${pillClasses(x)}">${esc(x.status === 'present' ? 'Present' : 'Absent')}</span></td>
             <td class="py-3.5 px-4 font-body text-body-md text-light-on-surface">${esc(x.reason || (x.status === 'present' ? 'Present on time' : '—'))}</td>
-            <td class="py-3.5 px-4 font-body text-body-md ${x.approved ? 'text-success' : 'text-warning'}">${x.approved ? 'Approved' : 'Pending Review'}</td>
+            <td class="py-3.5 px-4 font-body text-body-md ${x.approved ? 'text-success' : 'text-warning'}">${x.approved ? 'Approved' : 'Pending Teacher Approval'}</td>
           </tr>
         `
           )
@@ -782,15 +515,12 @@ if (isPublic) {
       }
     }
 
-    // Mobile attendance log cards
     const mList = $('m-log-list');
     if (mList) {
-      if (!s || stats.mine.length === 0) {
-        mList.innerHTML = `<div class="bg-white border border-light-outline-variant rounded-md p-4 text-sm text-light-on-surface-variant">${s ? 'No attendance records yet.' : 'No student record linked yet.'}</div>`;
-      } else {
-        mList.innerHTML = stats.mine
-          .map(
-            (x) => `
+      mList.innerHTML = history.length
+        ? history
+            .map(
+              (x) => `
           <article class="bg-light-surface-container-lowest border border-light-outline-variant rounded-md p-gutter-md flex flex-col gap-gutter-xs">
             <div class="flex items-center justify-between">
               <span class="font-mono text-mono-md text-light-on-surface tabular-nums">${esc(formatDay(x.day))}</span>
@@ -799,47 +529,231 @@ if (isPublic) {
             <p class="font-body text-body-md text-light-on-surface-variant">${esc(x.reason || (x.status === 'present' ? 'Present' : 'No reason noted'))}</p>
           </article>
         `
-          )
-          .join('');
-      }
+            )
+            .join('')
+        : `<div class="bg-white border border-light-outline-variant rounded-md p-4 text-sm text-light-on-surface-variant">No attendance records yet.</div>`;
     }
 
-    // Update filter tab styles
     document.querySelectorAll('.log-filter').forEach((btn) => {
-      const active = (btn.dataset.filter || 'all').toLowerCase() === activeStudentLogFilter;
+      const active = (btn.dataset.filter || 'all').toLowerCase() === activeFilter;
       btn.className = active
         ? 'log-filter px-3.5 py-1.5 rounded bg-light-primary text-light-on-primary font-body text-label-lg'
         : 'log-filter px-3.5 py-1.5 rounded bg-light-surface text-light-on-surface-variant border border-light-outline-variant font-body text-label-lg';
     });
   }
 
-  // ---------------- PARENTS PORTAL ----------------
-  function renderParentsPortal() {
+  async function submitPortalAttendance(status, reasonInputId) {
+    if (!activeStudent) return;
+    const reason = clamp(val(reasonInputId), 300);
+    if (status === 'absent' && !reason) {
+      return toast('Please enter a reason before marking absent.', 'error');
+    }
+    if (activeStudent.todayDay === today && activeStudent.todayApproved) {
+      return toast('Today’s attendance has already been approved by your teacher.', 'info');
+    }
+    const reqId = `${activeStudent.studentId}_${today}`;
+    const ref = doc(db, 'portal_requests', reqId);
+    try {
+      if (localTodayReq && !localTodayReq.approved) {
+        await updateDoc(ref, {
+          status,
+          reason,
+          updatedAt: serverTimestamp(),
+        });
+      } else {
+        await setDoc(ref, {
+          studentId: activeStudent.studentId,
+          regKey: activeRegKey,
+          day: today,
+          status,
+          reason,
+          approved: false,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      }
+      localTodayReq = { status, reason, day: today, approved: false };
+      if ($(reasonInputId)) $(reasonInputId).value = '';
+      toast(`Submitted ${status} for today. Waiting for teacher approval.`, 'success');
+      renderStudentView();
+    } catch (err) {
+      console.error(err);
+      toast('Could not submit attendance. Please try again.', 'error');
+    }
+  }
+
+  document.addEventListener('click', async (e) => {
+    const btn = e.target.closest('button');
+    if (!btn) return;
+    if (btn.classList.contains('log-filter')) {
+      activeFilter = (btn.dataset.filter || 'all').toLowerCase();
+      return renderStudentView();
+    }
+    if (btn.id === 'btn-mark-present') return submitPortalAttendance('present', 'absence-reason-input');
+    if (btn.id === 'btn-mark-absent') return submitPortalAttendance('absent', 'absence-reason-input');
+    if (btn.id === 'm-btn-present') return submitPortalAttendance('present', 'm-reason-input');
+    if (btn.id === 'm-btn-absent') return submitPortalAttendance('absent', 'm-reason-input');
+  });
+
+  const savedReg = sessionStorage.getItem(SESSION_KEY);
+  if (savedReg) openStudentByReg(savedReg);
+  else showRegLogin();
+}
+
+// =========================================================================
+// 3. PARENTS PORTAL (/parent) — Open via Parent CNIC
+// =========================================================================
+if (isParentsPage) {
+  let activeCnicKey = '';
+  let parentName = '';
+  let children = [];
+  let selectedStudentId = null;
+
+  const SESSION_KEY = 'iqra_parent_cnic';
+  const localMsgKey = (sid) => `iqra_parent_pending_msgs_${sid}`;
+
+  createPortalBar('Switch Parent', () => {
+    sessionStorage.removeItem(SESSION_KEY);
+    activeCnicKey = '';
+    parentName = '';
+    children = [];
+    selectedStudentId = null;
+    if ($('iqra-bar-logout')) $('iqra-bar-logout').hidden = true;
+    setText('iqra-bar-user', '');
+    showCnicLogin();
+  });
+
+  function showCnicLogin(errorMsg = '') {
+    const veil = getVeil();
+    veil.hidden = false;
+    veil.innerHTML = `
+      <div class="bg-white border border-[#BDC9C6] rounded-xl shadow-sm p-8 max-w-md w-full flex flex-col gap-4">
+        <div class="flex items-center gap-3">
+          <div class="w-11 h-11 rounded-lg bg-[#005C55] text-white flex items-center justify-center font-bold text-lg">IQ</div>
+          <div>
+            <h1 class="font-bold text-lg text-[#181C1C]">Parents Portal</h1>
+            <p class="text-xs text-[#005C55] font-medium">Iqra School Movement</p>
+          </div>
+        </div>
+        <p class="text-sm text-[#3E4947]">Enter your <strong>13-digit CNIC Number</strong> (with or without dashes) to view your child’s attendance, teacher remarks, and send messages.</p>
+        ${errorMsg ? `<div class="rounded-lg border border-red-200 bg-red-50 text-red-800 text-sm p-3">${esc(errorMsg)}</div>` : ''}
+        <form id="iqra-cnic-form" class="flex flex-col gap-3">
+          <div class="flex flex-col gap-1">
+            <label for="iqra-cnic-input" class="text-xs font-semibold text-[#3E4947]">Parent CNIC</label>
+            <input id="iqra-cnic-input" type="text" required placeholder="e.g. 61101-1234567-1" class="w-full rounded-lg border border-[#BDC9C6] bg-[#F7FAF8] px-3.5 py-2.5 font-mono text-sm focus:border-[#005C55] focus:ring-1 focus:ring-[#005C55]">
+          </div>
+          <button type="submit" class="w-full py-2.5 px-4 rounded-lg bg-[#005C55] text-white font-semibold hover:bg-[#0F766E]">Open Parents Portal</button>
+        </form>
+        <a href="/" class="text-center text-sm text-[#005C55] hover:underline pt-1">&larr; Back to School Website</a>
+      </div>
+    `;
+    $('iqra-cnic-form')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      await openParentByCnic(val('iqra-cnic-input'));
+    });
+  }
+
+  async function openParentByCnic(rawCnic) {
+    const cnicKey = normalizeCnicKey(rawCnic);
+    if (cnicKey.length !== 13) {
+      return showCnicLogin('Please enter a valid 13-digit CNIC number (e.g. 61101-1234567-1).');
+    }
+    showLoading('Verifying CNIC...');
+    try {
+      const lookupSnap = await getDoc(doc(db, 'parent_lookup', cnicKey));
+      if (!lookupSnap.exists()) {
+        sessionStorage.removeItem(SESSION_KEY);
+        return showCnicLogin('No children found linked to this CNIC. Please ask the class teacher to register your CNIC with your child.');
+      }
+      const lookup = lookupSnap.data();
+      parentName = lookup.parentName || 'Parent';
+      const ids = Array.isArray(lookup.studentIds) ? lookup.studentIds.slice(0, 10) : [];
+      const cards = await Promise.all(
+        ids.map((id) => getDoc(doc(db, 'portal_cards', id)))
+      );
+      children = cards.filter((c) => c.exists()).map((c) => c.data());
+      if (children.length === 0) {
+        return showCnicLogin('No active student records found for this CNIC.');
+      }
+      activeCnicKey = cnicKey;
+      selectedStudentId = children[0].studentId;
+      sessionStorage.setItem(SESSION_KEY, cnicKey);
+
+      await loadPrincipalSettings();
+      getVeil().hidden = true;
+      if ($('iqra-bar-logout')) $('iqra-bar-logout').hidden = false;
+      setText('iqra-bar-user', `Parent: ${parentName}`);
+      renderParentView();
+    } catch (err) {
+      console.error(err);
+      showCnicLogin('Could not verify CNIC right now. Please check your connection and try again.');
+    }
+  }
+
+  function renderParentView() {
+    const s = children.find((c) => c.studentId === selectedStudentId) || children[0];
+    if (!s) return;
+
+    // Multi-child selector
     const main = document.querySelector('main');
-    if (main) ensureStudentSelector(main);
-
-    const s = getSelectedStudent();
-    const todayRec = s ? todayOf(s.id) : null;
-    const stats = s ? attStats(s.id) : { present: 0, absent: 0, rate: '—' };
-    const msgs = s ? state.messages.filter((m) => m.studentId === s.id) : [];
-    const teacherRemarks = msgs.filter((m) => m.senderRole === 'teacher' || m.senderRole === 'admin');
-
-    const h1 = document.querySelector('h1');
-    if (h1) {
-      h1.textContent = s
-        ? `${s.name} — ${attLabel(todayRec)}`
-        : 'No student linked to this account yet';
+    if (main) {
+      let wrap = $('iqra-child-picker-wrap');
+      if (children.length > 1) {
+        if (!wrap) {
+          wrap = document.createElement('div');
+          wrap.id = 'iqra-child-picker-wrap';
+          wrap.className = 'flex items-center gap-2 text-sm';
+          main.insertAdjacentElement('afterbegin', wrap);
+        }
+        wrap.innerHTML = `
+          <label for="iqra-child-picker" class="font-medium text-light-on-surface-variant">Select Child:</label>
+          <select id="iqra-child-picker" class="rounded border border-light-outline-variant bg-white px-3 py-1.5 text-sm">
+            ${children.map((c) => `<option value="${esc(c.studentId)}" ${c.studentId === s.studentId ? 'selected' : ''}>${esc(c.name)} (${esc(c.className)} • ${esc(c.roll)})</option>`).join('')}
+          </select>
+        `;
+      } else {
+        wrap?.remove();
+      }
     }
 
-    // Desktop parent KPI grid
+    const headerMeta = document.querySelector('header .flex.flex-col.items-end');
+    if (headerMeta) {
+      headerMeta.children[0].textContent = parentName;
+      headerMeta.children[1].textContent = `Parent of ${s.name} (${s.className} • ${s.roll})`;
+    }
+
+    const todayRec = s.todayDay === today && s.todayStatus
+      ? { status: s.todayStatus, reason: s.todayReason, approved: Boolean(s.todayApproved) }
+      : null;
+
+    const h1 = document.querySelector('h1');
+    if (h1) h1.textContent = `${s.name} — ${attLabel(todayRec)}`;
+
+    // Combine synced messages from card with any just-sent local messages
+    const serverMsgs = Array.isArray(s.recentMessages) ? s.recentMessages : [];
+    let pendingLocal = [];
+    try {
+      pendingLocal = JSON.parse(sessionStorage.getItem(localMsgKey(s.studentId)) || '[]');
+    } catch {
+      pendingLocal = [];
+    }
+    const mergedMsgs = [...serverMsgs];
+    for (const pm of pendingLocal) {
+      if (!serverMsgs.some((sm) => sm.body === pm.body && sm.senderName === pm.senderName)) {
+        mergedMsgs.push(pm);
+      }
+    }
+    const teacherRemarks = mergedMsgs.filter((m) => m.senderRole === 'teacher' || m.senderRole === 'admin');
+
+    // KPI Grid (Desktop)
     const kpiGrid = document.querySelector('main > section:first-of-type div.grid-cols-4');
     if (kpiGrid) {
-      const cards = kpiGrid.querySelectorAll('article');
-      if (cards[0]) cards[0].querySelector('.font-headline').textContent = stats.rate;
-      if (cards[1]) cards[1].querySelector('.font-headline').textContent = String(stats.present);
-      if (cards[2]) cards[2].querySelector('.font-headline').textContent = String(stats.absent);
-      if (cards[3]) {
-        const badge = cards[3].querySelector('.rounded-full');
+      const kpiCards = kpiGrid.querySelectorAll('article');
+      if (kpiCards[0]) kpiCards[0].querySelector('.font-headline').textContent = s.rate || '—';
+      if (kpiCards[1]) kpiCards[1].querySelector('.font-headline').textContent = String(s.presentCount ?? 0);
+      if (kpiCards[2]) kpiCards[2].querySelector('.font-headline').textContent = String(s.absentCount ?? 0);
+      if (kpiCards[3]) {
+        const badge = kpiCards[3].querySelector('.rounded-full');
         if (badge) {
           badge.textContent = teacherRemarks.length
             ? teacherRemarks[teacherRemarks.length - 1].body.slice(0, 32)
@@ -848,70 +762,467 @@ if (isPublic) {
       }
     }
 
-    // Mobile parent KPI grid
+    // Mobile KPI Grid
     const mParentStats = document.querySelector('main article .grid-cols-3');
     if (mParentStats) {
       const nums = mParentStats.querySelectorAll('.font-headline');
       if (nums.length >= 3) {
-        nums[0].textContent = stats.rate;
-        nums[1].textContent = String(stats.present);
-        nums[2].textContent = String(stats.absent);
+        nums[0].textContent = s.rate || '—';
+        nums[1].textContent = String(s.presentCount ?? 0);
+        nums[2].textContent = String(s.absentCount ?? 0);
       }
     }
 
-    // Teacher's Daily Remarks card (desktop)
+    // Teacher's Daily Remarks
     const remarkHeading = [...document.querySelectorAll('h2')].find((x) =>
       /Teacher's Daily Remarks/.test(x.textContent)
     );
     if (remarkHeading) {
-      const container = remarkHeading.closest('article')?.querySelector('div.flex.flex-col.gap-gutter-sm');
-      if (container) {
-        if (teacherRemarks.length === 0) {
-          container.innerHTML = `<div class="p-gutter-md rounded bg-light-surface border border-light-outline-variant text-sm text-light-on-surface-variant">No remarks sent from teacher yet.</div>`;
-        } else {
-          container.innerHTML = [...teacherRemarks]
-            .reverse()
-            .slice(0, 6)
-            .map(
-              (m) => `
-            <div class="p-gutter-md rounded bg-light-surface border border-light-outline-variant flex flex-col gap-gutter-xs">
-              <div class="flex items-center justify-between">
-                <span class="font-mono text-mono-md text-light-primary">${esc(m.senderName)} • ${esc(formatTime(m.createdAt) || 'Today')}</span>
-                <span class="px-2.5 py-0.5 rounded-full bg-success-container text-on-success-container font-body text-label-sm">${esc(m.category || 'Remark')}</span>
+      const box = remarkHeading.closest('article')?.querySelector('div.flex.flex-col.gap-gutter-sm');
+      if (box) {
+        box.innerHTML = teacherRemarks.length
+          ? [...teacherRemarks]
+              .reverse()
+              .slice(0, 6)
+              .map(
+                (m) => `
+              <div class="p-gutter-md rounded bg-light-surface border border-light-outline-variant flex flex-col gap-gutter-xs">
+                <div class="flex items-center justify-between">
+                  <span class="font-mono text-mono-md text-light-primary">${esc(m.senderName)} • ${esc(m.time || 'Recent')}</span>
+                  <span class="px-2.5 py-0.5 rounded-full bg-success-container text-on-success-container font-body text-label-sm">${esc(m.category || 'Remark')}</span>
+                </div>
+                <p class="font-body text-body-md text-light-on-surface">${esc(m.body)}</p>
               </div>
-              <p class="font-body text-body-md text-light-on-surface">${esc(m.body)}</p>
-            </div>
-          `
-            )
-            .join('');
-        }
+            `
+              )
+              .join('')
+          : `<div class="p-gutter-md rounded bg-light-surface border border-light-outline-variant text-sm text-light-on-surface-variant">No teacher remarks yet.</div>`;
       }
     }
 
-    // Chat thread (desktop + mobile)
+    // Chat thread
     const thread = $('p-chat-thread') || $('mp-thread');
     if (thread) {
-      if (msgs.length === 0) {
-        thread.innerHTML = `<p class="text-sm text-light-on-surface-variant p-2">No messages yet. Start a conversation with the class teacher below.</p>`;
-      } else {
-        thread.innerHTML = msgs
-          .map((m) => {
-            const mine = m.senderId === me.uid;
-            return `
-            <div class="${mine ? 'bg-light-surface-variant self-end' : 'bg-light-surface-container-lowest border border-light-outline-variant self-start'} rounded p-gutter-sm flex flex-col gap-gutter-xs max-w-md w-fit">
-              <span class="font-body text-label-sm ${mine ? 'text-light-on-surface-variant' : 'text-light-primary'}">${esc(m.senderName)}${mine ? ' (You)' : ''} • ${esc(formatTime(m.createdAt))}</span>
-              <p class="font-body text-body-md text-light-on-surface">${esc(m.body)}</p>
-            </div>
-          `;
-          })
-          .join('');
-        thread.scrollTop = thread.scrollHeight;
-      }
+      thread.innerHTML = mergedMsgs.length
+        ? mergedMsgs
+            .map((m) => {
+              const isParent = m.senderRole === 'parent';
+              return `
+              <div class="${isParent ? 'bg-light-surface-variant self-end' : 'bg-light-surface-container-lowest border border-light-outline-variant self-start'} rounded p-gutter-sm flex flex-col gap-gutter-xs max-w-md w-fit">
+                <span class="font-body text-label-sm ${isParent ? 'text-light-on-surface-variant' : 'text-light-primary'}">${esc(m.senderName)}${isParent ? ' (You)' : ''} • ${esc(m.time || '')}</span>
+                <p class="font-body text-body-md text-light-on-surface">${esc(m.body)}</p>
+              </div>
+            `;
+            })
+            .join('')
+        : `<p class="text-sm text-light-on-surface-variant p-2">No messages yet. Send a message to the class teacher below.</p>`;
+      thread.scrollTop = thread.scrollHeight;
     }
   }
 
-  // ---------------- TEACHER ADMIN PANEL ----------------
-  function renderTeacherPortal() {
+  async function sendParentMessage(inputId) {
+    const s = children.find((c) => c.studentId === selectedStudentId) || children[0];
+    const body = clamp(val(inputId), 1000);
+    if (!s || !body) return toast('Please type a message first.', 'error');
+    try {
+      await addDoc(collection(db, 'portal_messages'), {
+        studentId: s.studentId,
+        cnicKey: activeCnicKey,
+        senderName: clamp(parentName || 'Parent', 100),
+        body,
+        synced: false,
+        createdAt: serverTimestamp(),
+      });
+      // Show immediately in parent's thread while teacher syncs it
+      let list = [];
+      try {
+        list = JSON.parse(sessionStorage.getItem(localMsgKey(s.studentId)) || '[]');
+      } catch {
+        list = [];
+      }
+      list.push({
+        senderName: parentName || 'Parent',
+        senderRole: 'parent',
+        category: 'Parent Note',
+        body,
+        time: new Date().toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' }),
+      });
+      sessionStorage.setItem(localMsgKey(s.studentId), JSON.stringify(list.slice(-20)));
+      if ($(inputId)) $(inputId).value = '';
+      toast('Message sent to class teacher!', 'success');
+      renderParentView();
+    } catch (err) {
+      console.error(err);
+      toast('Could not send message. Please check your CNIC and try again.', 'error');
+    }
+  }
+
+  document.addEventListener('change', (e) => {
+    if (e.target.id === 'iqra-child-picker') {
+      selectedStudentId = e.target.value;
+      renderParentView();
+    }
+  });
+  document.addEventListener('click', (e) => {
+    const btn = e.target.closest('button');
+    if (!btn) return;
+    if (btn.id === 'p-send-btn') sendParentMessage('p-msg-input');
+    if (btn.id === 'mp-send') sendParentMessage('mp-input');
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter') return;
+    if (e.target.id === 'p-msg-input') $('p-send-btn')?.click();
+    if (e.target.id === 'mp-input') $('mp-send')?.click();
+  });
+
+  const savedCnic = sessionStorage.getItem(SESSION_KEY);
+  if (savedCnic) openParentByCnic(savedCnic);
+  else showCnicLogin();
+}
+
+// =========================================================================
+// 4. TEACHER & SUPER ADMIN PORTALS (/teacher, /super-admin) — Google Sign-In
+// =========================================================================
+if (isTeacherPage || isSuperPage) {
+  const needRoles = isSuperPage ? ['admin'] : ['teacher', 'admin'];
+  let currentUser = null;
+  let me = null;
+  let selectedClass = 'ALL';
+  let selectedStudentId = null;
+  let activeFacultyFilter = 'all';
+  let activeSuperTab = 'teachers';
+  let pendingReceipts = {};
+
+  let state = {
+    students: [],
+    attendance: [],
+    portalRequests: [],
+    portalMessages: [],
+    messages: [],
+    directory: [],
+    profiles: [],
+    staffAttendance: [],
+    bankAccounts: [],
+    salaries: [],
+  };
+
+  createPortalBar('Sign Out', async () => {
+    await signOut(auth);
+    location.href = '/';
+  }, true);
+
+  function showStaffLogin(errorMsg = '', pendingMode = false) {
+    const veil = getVeil();
+    veil.hidden = false;
+    const title = isSuperPage ? 'Super Admin / Principal Control' : 'Teacher Admin Panel';
+    veil.innerHTML = `
+      <div class="bg-white border border-[#BDC9C6] rounded-xl shadow-sm p-8 max-w-md w-full flex flex-col gap-4">
+        <div class="flex items-center gap-3">
+          <div class="w-11 h-11 rounded-lg bg-[#005C55] text-white flex items-center justify-center font-bold text-lg">IQ</div>
+          <div>
+            <h1 class="font-bold text-lg text-[#181C1C]">${esc(title)}</h1>
+            <p class="text-xs text-[#005C55] font-medium">Iqra School Movement</p>
+          </div>
+        </div>
+        ${errorMsg ? `<div class="rounded-lg border border-red-200 bg-red-50 text-red-800 text-sm p-3">${esc(errorMsg)}</div>` : ''}
+        ${
+          pendingMode
+            ? `
+              <div class="rounded-lg border border-amber-200 bg-amber-50 text-amber-900 text-sm p-3 flex flex-col gap-1">
+                <strong>Account Pending Approval</strong>
+                <span>Signed in as <b>${esc(currentUser?.email || '')}</b>. Please ask the Principal / Super Admin to assign your role as Teacher or Admin.</span>
+              </div>
+              <div class="flex gap-2">
+                <button id="iqra-refresh-btn" type="button" class="flex-1 py-2.5 px-4 rounded-lg bg-[#005C55] text-white font-semibold hover:bg-[#0F766E]">Refresh Status</button>
+                <button id="iqra-signout-btn" type="button" class="py-2.5 px-4 rounded-lg border border-[#BDC9C6] text-[#181C1C] font-medium hover:bg-[#F1F4F3]">Sign Out</button>
+              </div>
+            `
+            : `
+              <p class="text-sm text-[#3E4947]">Sign in with your authorized Google account to access this staff portal.</p>
+              <button id="iqra-google-btn" type="button" class="w-full py-2.5 px-4 rounded-lg bg-[#005C55] text-white font-semibold hover:bg-[#0F766E]">Sign in with Google</button>
+            `
+        }
+        <a href="/" class="text-center text-sm text-[#005C55] hover:underline pt-1">&larr; Back to School Website</a>
+      </div>
+    `;
+    $('iqra-google-btn')?.addEventListener('click', async () => {
+      try {
+        await signInWithPopup(auth, googleProvider);
+      } catch (err) {
+        showStaffLogin(`Sign-in failed: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    });
+    $('iqra-refresh-btn')?.addEventListener('click', () => bootStaff(currentUser));
+    $('iqra-signout-btn')?.addEventListener('click', async () => signOut(auth));
+  }
+
+  const isBootstrapped = (user) =>
+    Boolean(user?.emailVerified && user.email?.toLowerCase() === BOOTSTRAPPED_ADMIN_EMAIL);
+
+  async function ensureProfile(user) {
+    const profileRef = doc(db, 'profiles', user.uid);
+    const dirRef = doc(db, 'directory', user.uid);
+    let snap;
+    try {
+      snap = await getDoc(profileRef);
+    } catch (err) {
+      handleFirestoreError(err, OperationType.GET, `profiles/${user.uid}`);
+    }
+    const adminFlag = isBootstrapped(user);
+    if (!snap.exists()) {
+      const fullName = clamp(user.displayName || user.email?.split('@')[0] || 'Staff Member', 100);
+      const role = adminFlag ? 'admin' : 'pending';
+      const wing = adminFlag ? 'Principal Office' : 'Faculty';
+      await setDoc(profileRef, {
+        uid: user.uid,
+        fullName,
+        email: clamp(user.email || '', 150),
+        phone: '',
+        role,
+        wing,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+      await setDoc(dirRef, {
+        uid: user.uid,
+        fullName,
+        role,
+        wing,
+        updatedAt: serverTimestamp(),
+      });
+      return { uid: user.uid, fullName, email: user.email || '', phone: '', role, wing };
+    }
+    const data = snap.data();
+    const dirSnap = await getDoc(dirRef).catch(() => null);
+    if (!dirSnap || !dirSnap.exists()) {
+      await setDoc(dirRef, {
+        uid: user.uid,
+        fullName: clamp(data.fullName || 'Staff Member', 100),
+        role: data.role || (adminFlag ? 'admin' : 'pending'),
+        wing: clamp(data.wing || 'Faculty', 60),
+        updatedAt: serverTimestamp(),
+      }).catch(() => {});
+    }
+    if (adminFlag && data.role !== 'admin') {
+      await updateDoc(profileRef, { role: 'admin', updatedAt: serverTimestamp() });
+      await updateDoc(dirRef, { role: 'admin', updatedAt: serverTimestamp() });
+      data.role = 'admin';
+    }
+    return data;
+  }
+
+  async function safeList(colName, constraints = []) {
+    try {
+      const q = query(collection(db, colName), ...constraints);
+      const snap = await getDocs(q);
+      return snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+    } catch (err) {
+      handleFirestoreError(err, OperationType.LIST, colName);
+    }
+  }
+
+  // Helper: sync a student's non-PII summary to portal_cards/{studentId}
+  async function syncPortalCard(student) {
+    if (!student?.id) return;
+    const regKey = student.regKey || normalizeRegKey(student.regNo || student.roll || student.id);
+    if (!regKey) return;
+    const att = state.attendance
+      .filter((a) => a.studentId === student.id)
+      .sort((a, b) => String(b.day).localeCompare(String(a.day)));
+    const presentCount = att.filter((x) => x.status === 'present').length;
+    const absentCount = att.filter((x) => x.status === 'absent').length;
+    const total = presentCount + absentCount;
+    const rate = total ? `${Math.round((1000 * presentCount) / total) / 10}%` : '—';
+    const todayRec = att.find((x) => x.day === today) || null;
+    const msgs = state.messages
+      .filter((m) => m.studentId === student.id)
+      .sort((a, b) => {
+        const ta = a.createdAt?.toMillis ? a.createdAt.toMillis() : 0;
+        const tb = b.createdAt?.toMillis ? b.createdAt.toMillis() : 0;
+        return ta - tb;
+      })
+      .slice(-25)
+      .map((m) => ({
+        senderName: clamp(m.senderName || 'Teacher', 100),
+        senderRole: m.senderRole || 'teacher',
+        category: clamp(m.category || 'Remark', 40),
+        body: clamp(m.body || '', 500),
+        time: formatTime(m.createdAt) || '',
+      }));
+    const recentHistory = att.slice(0, 30).map((x) => ({
+      day: x.day,
+      status: x.status,
+      reason: clamp(x.reason || '', 200),
+      approved: Boolean(x.approved),
+    }));
+
+    await setDoc(doc(db, 'portal_cards', student.id), {
+      studentId: student.id,
+      regKey,
+      regNo: clamp(student.regNo || regKey, 40),
+      name: clamp(student.name, 100),
+      roll: clamp(student.roll, 20),
+      className: clamp(student.className || 'Class 9-A', 40),
+      parentName: clamp(student.parentName || '', 100),
+      presentCount,
+      absentCount,
+      rate,
+      todayDay: todayRec ? todayRec.day : '',
+      todayStatus: todayRec ? todayRec.status : '',
+      todayReason: todayRec ? clamp(todayRec.reason || '', 300) : '',
+      todayApproved: todayRec ? Boolean(todayRec.approved) : false,
+      recentHistory,
+      recentMessages: msgs,
+      updatedAt: serverTimestamp(),
+    });
+  }
+
+  // Sync any unsynced parent messages from portal_messages into staff messages & portal_cards
+  async function ingestPendingParentMessages() {
+    const unsynced = state.portalMessages.filter((pm) => !pm.synced);
+    if (!unsynced.length) return;
+    const touchedStudentIds = new Set();
+    for (const pm of unsynced) {
+      const s = state.students.find((x) => x.id === pm.studentId);
+      if (!s) continue;
+      try {
+        await addDoc(collection(db, 'messages'), {
+          studentId: s.id,
+          studentUserId: s.userId || '',
+          studentParentId: s.parentId || '',
+          senderId: me.uid,
+          senderName: clamp(pm.senderName || s.parentName || 'Parent', 100),
+          senderRole: 'parent',
+          category: 'Parent Note',
+          body: clamp(pm.body, 1000),
+          createdAt: serverTimestamp(),
+        });
+        await updateDoc(doc(db, 'portal_messages', pm.id), { synced: true });
+        state.messages.push({
+          studentId: s.id,
+          senderName: pm.senderName || 'Parent',
+          senderRole: 'parent',
+          category: 'Parent Note',
+          body: pm.body,
+          createdAt: { toMillis: () => Date.now() },
+        });
+        touchedStudentIds.add(s.id);
+      } catch (err) {
+        console.warn('Could not sync parent message:', err);
+      }
+    }
+    for (const sid of touchedStudentIds) {
+      const s = state.students.find((x) => x.id === sid);
+      if (s) await syncPortalCard(s).catch(() => {});
+    }
+  }
+
+  async function loadAllData() {
+    await loadPrincipalSettings();
+    const isAdminUser = me.role === 'admin';
+    const [
+      students,
+      attendance,
+      portalRequests,
+      portalMessages,
+      messages,
+      directory,
+      staffAttendance,
+      salaries,
+    ] = await Promise.all([
+      safeList('students', [limit(150)]),
+      safeList('attendance', [limit(300)]),
+      safeList('portal_requests', [where('day', '==', today), limit(150)]),
+      safeList('portal_messages', [where('synced', '==', false), limit(100)]),
+      safeList('messages', [limit(250)]),
+      safeList('directory', [limit(150)]),
+      isAdminUser
+        ? safeList('staff_attendance', [limit(150)])
+        : safeList('staff_attendance', [where('teacherId', '==', me.uid), limit(50)]),
+      isAdminUser
+        ? safeList('salaries', [limit(150)])
+        : safeList('salaries', [where('teacherId', '==', me.uid), limit(24)]),
+    ]);
+
+    let profiles = [me];
+    let bankAccounts = [];
+    if (isAdminUser) {
+      [profiles, bankAccounts] = await Promise.all([
+        safeList('profiles', [limit(150)]),
+        safeList('bank_accounts', [limit(100)]),
+      ]);
+    } else {
+      const bSnap = await getDoc(doc(db, 'bank_accounts', me.uid)).catch(() => null);
+      if (bSnap && bSnap.exists()) bankAccounts = [{ id: bSnap.id, ...bSnap.data() }];
+    }
+
+    messages.sort((a, b) => {
+      const ta = a.createdAt?.toMillis ? a.createdAt.toMillis() : 0;
+      const tb = b.createdAt?.toMillis ? b.createdAt.toMillis() : 0;
+      return ta - tb;
+    });
+    students.sort((a, b) =>
+      String(a.roll || '').localeCompare(String(b.roll || ''), undefined, { numeric: true })
+    );
+
+    state = {
+      students,
+      attendance,
+      portalRequests,
+      portalMessages,
+      messages,
+      directory,
+      profiles,
+      staffAttendance,
+      bankAccounts,
+      salaries,
+    };
+
+    // Pull in any new parent messages sent via CNIC portal
+    await ingestPendingParentMessages();
+
+    const filtered = getFilteredStudents();
+    if (!selectedStudentId || !filtered.some((s) => s.id === selectedStudentId)) {
+      selectedStudentId = filtered[0]?.id || state.students[0]?.id || null;
+    }
+
+    renderPortal();
+  }
+
+  const getFilteredStudents = () =>
+    selectedClass === 'ALL'
+      ? state.students
+      : state.students.filter((s) => s.className === selectedClass);
+
+  // Merge official attendance with student-submitted pending portal_requests for today
+  const effectiveTodayOf = (studentId) => {
+    const official = state.attendance.find((a) => a.studentId === studentId && a.day === today);
+    const req = state.portalRequests.find((r) => r.studentId === studentId && r.day === today);
+    if (official && official.approved) return official;
+    if (req && !req.approved) return { ...req, fromPortal: true };
+    return official || null;
+  };
+
+  const attStats = (studentId) => {
+    const mine = state.attendance.filter((a) => a.studentId === studentId);
+    const present = mine.filter((x) => x.status === 'present').length;
+    const absent = mine.filter((x) => x.status === 'absent').length;
+    const total = present + absent;
+    const rate = total ? `${Math.round((1000 * present) / total) / 10}%` : '—';
+    return { present, absent, total, rate };
+  };
+
+  function renderPortal() {
+    setText('iqra-bar-user', `${me.fullName} • ${me.role.toUpperCase()}`);
+    if ($('iqra-bar-logout')) $('iqra-bar-logout').hidden = false;
+    if ($('iqra-admin-links')) $('iqra-admin-links').hidden = me.role !== 'admin';
+    applyPrincipalToDOM();
+
+    if (isTeacherPage) renderTeacher();
+    else renderSuper();
+  }
+
+  function renderTeacher() {
     setText('header-teacher-name', me.fullName);
     setText('m-teacher-name', me.fullName);
     if ($('teacher-name-input') && document.activeElement !== $('teacher-name-input')) {
@@ -921,12 +1232,13 @@ if (isPublic) {
       $('m-name-input').value = me.fullName;
     }
 
-    const selfRec = state.staffAttendance.find(
-      (x) => x.teacherId === me.uid && x.day === today
-    );
-    const selfText = selfRec ? `Teacher: ${attLabel(selfRec)}` : 'Teacher: Pending';
-    setText('header-self-badge', selfText);
-    setText('m-self-badge', selfRec ? attLabel(selfRec) : 'Pending');
+    if ($('teacher-class-select')) $('teacher-class-select').value = selectedClass;
+    if ($('m-teacher-class-select')) $('m-teacher-class-select').value = selectedClass;
+
+    // Self attendance status & lock
+    const selfRec = state.staffAttendance.find((x) => x.teacherId === me.uid && x.day === today);
+    setText('header-self-badge', selfRec ? `Teacher: ${attLabel(selfRec)}` : 'Teacher: Not Marked');
+    setText('m-self-badge', selfRec ? attLabel(selfRec) : 'Not Marked');
 
     const lockSelf = Boolean(selfRec && me.role !== 'admin');
     ['self-present-btn', 'self-absent-btn', 'm-self-present', 'm-self-absent'].forEach((id) => {
@@ -942,11 +1254,10 @@ if (isPublic) {
       if ($('bank-method')) $('bank-method').value = bank.method;
       if ($('bank-title')) $('bank-title').value = bank.title;
       if ($('bank-number')) $('bank-number').value = bank.number;
-      // Mobile bank inputs
-      const mBankCard = $('m-save-bank')?.closest('article');
-      if (mBankCard) {
-        const sel = mBankCard.querySelector('select');
-        const inputs = mBankCard.querySelectorAll('input');
+      const mBank = $('m-save-bank')?.closest('article');
+      if (mBank) {
+        const sel = mBank.querySelector('select');
+        const inputs = mBank.querySelectorAll('input');
         if (sel) sel.value = bank.method;
         if (inputs[0]) inputs[0].value = bank.title;
         if (inputs[1]) inputs[1].value = bank.number;
@@ -955,55 +1266,56 @@ if (isPublic) {
       setText('bank-saved-badge', 'Not saved yet');
     }
 
-    // Class counters
-    const totalCount = state.students.length;
-    const presentCount = state.students.filter((s) => todayOf(s.id)?.status === 'present').length;
-    const absentCount = state.students.filter((s) => todayOf(s.id)?.status === 'absent').length;
-    setText('count-total', String(totalCount));
+    // Class-filtered roster
+    const roster = getFilteredStudents();
+    const presentCount = roster.filter((s) => effectiveTodayOf(s.id)?.status === 'present').length;
+    const absentCount = roster.filter((s) => effectiveTodayOf(s.id)?.status === 'absent').length;
+    setText('count-total', String(roster.length));
     setText('count-present', String(presentCount));
     setText('count-absent', String(absentCount));
-    setText('m-total-students', String(totalCount));
-    const mTeacherGrid = $('m-total-students')?.closest('section');
-    if (mTeacherGrid) {
-      const nums = mTeacherGrid.querySelectorAll('.font-headline');
+    setText('m-total-students', String(roster.length));
+    const mGrid = $('m-total-students')?.closest('section');
+    if (mGrid) {
+      const nums = mGrid.querySelectorAll('.font-headline');
       if (nums.length >= 3) {
-        nums[0].textContent = String(totalCount);
+        nums[0].textContent = String(roster.length);
         nums[1].textContent = String(presentCount);
         nums[2].textContent = String(absentCount);
       }
     }
 
-    // Desktop roster table (preserving original clickable row design)
+    // Desktop table
     const tbody = $('student-roster-body');
     if (tbody) {
-      if (state.students.length === 0) {
-        tbody.innerHTML = `<tr><td colspan="5" class="py-6 px-3 text-center text-light-on-surface-variant">No students yet. Use the "+ Add" form above to add your first student.</td></tr>`;
-      } else {
-        tbody.innerHTML = state.students
-          .map((s) => {
-            const t = todayOf(s.id);
-            const selected = s.id === selectedStudentId;
-            return `
-            <tr class="student-row cursor-pointer hover:bg-light-surface-container-low ${selected ? 'bg-light-surface-container-low' : ''}" data-student-id="${esc(s.id)}">
-              <td class="py-3.5 px-3 font-mono text-mono-md text-light-on-surface-variant tabular-nums">${esc(s.roll)}</td>
-              <td class="py-3.5 px-3 font-body text-title-md text-light-primary underline">${esc(s.name)}</td>
-              <td class="py-3.5 px-3"><span class="inline-flex items-center px-2.5 py-0.5 rounded-full font-body text-label-sm ${pillClasses(t)}">${esc(attLabel(t))}</span></td>
-              <td class="py-3.5 px-3 font-body text-body-md text-light-on-surface-variant">${esc(t?.reason || s.className || '—')}</td>
-              <td class="py-3.5 px-3 flex flex-wrap items-center gap-1.5">
-                <button type="button" data-act="att-present" data-id="${esc(s.id)}" class="px-2.5 py-1 rounded bg-light-primary text-light-on-primary font-body text-label-sm">${t && !t.approved && t.status === 'present' ? 'Approve' : 'Present'}</button>
-                <button type="button" data-act="att-absent" data-id="${esc(s.id)}" class="px-2.5 py-1 rounded border border-light-outline-variant text-light-secondary font-body text-label-sm">${t && !t.approved && t.status === 'absent' ? 'Approve Absent' : 'Absent'}</button>
-              </td>
-            </tr>
-          `;
-          })
-          .join('');
-      }
+      tbody.innerHTML = roster.length
+        ? roster
+            .map((s) => {
+              const t = effectiveTodayOf(s.id);
+              const isSel = s.id === selectedStudentId;
+              return `
+              <tr class="student-row cursor-pointer hover:bg-light-surface-container-low ${isSel ? 'bg-light-surface-container-low' : ''}" data-student-id="${esc(s.id)}">
+                <td class="py-3 px-3 font-mono text-mono-md text-light-on-surface-variant tabular-nums">
+                  ${esc(s.roll)}<br><span class="text-xs text-light-primary">${esc(s.regNo || '')}</span>
+                </td>
+                <td class="py-3 px-3">
+                  <span class="font-body text-title-md text-light-primary underline">${esc(s.name)}</span><br>
+                  <span class="text-xs text-light-on-surface-variant">${esc(s.className)}</span>
+                </td>
+                <td class="py-3 px-3"><span class="inline-flex items-center px-2.5 py-0.5 rounded-full font-body text-label-sm ${pillClasses(t)}">${esc(attLabel(t))}</span></td>
+                <td class="py-3 px-3 font-body text-body-md text-light-on-surface-variant">${esc(t?.reason || (t?.fromPortal ? 'Submitted via Student Portal' : '—'))}</td>
+                <td class="py-3 px-3 flex flex-wrap items-center gap-1.5">
+                  <button type="button" data-act="att-present" data-id="${esc(s.id)}" class="px-2.5 py-1 rounded bg-light-primary text-light-on-primary font-body text-label-sm">${t && !t.approved && t.status === 'present' ? 'Approve' : 'Present'}</button>
+                  <button type="button" data-act="att-absent" data-id="${esc(s.id)}" class="px-2.5 py-1 rounded border border-light-outline-variant text-light-secondary font-body text-label-sm">${t && !t.approved && t.status === 'absent' ? 'Approve Absent' : 'Absent'}</button>
+                </td>
+              </tr>
+            `;
+            })
+            .join('')
+        : `<tr><td colspan="5" class="py-6 px-3 text-center text-light-on-surface-variant">No students in ${esc(selectedClass === 'ALL' ? 'the school yet' : selectedClass)}. Add a student using the form above.</td></tr>`;
     }
 
     // Mobile roster cards
-    const mHeading = [...document.querySelectorAll('h2')].find((x) =>
-      /Student Approvals/.test(x.textContent)
-    );
+    const mHeading = [...document.querySelectorAll('h2')].find((x) => /Student Approvals/.test(x.textContent));
     if (mHeading && isTeacherPage) {
       let box = $('iqra-m-roster-list');
       if (!box) {
@@ -1014,48 +1326,50 @@ if (isPublic) {
         }
       }
       if (box) {
-        if (state.students.length === 0) {
-          box.innerHTML = `<div class="bg-white border border-light-outline-variant rounded-md p-4 text-sm text-light-on-surface-variant">No students yet. Add students from desktop or Super Admin panel.</div>`;
-        } else {
-          box.innerHTML = state.students
-            .map((s) => {
-              const t = todayOf(s.id);
-              const st = attStats(s.id);
-              return `
-              <article class="bg-light-surface-container-lowest border border-light-outline-variant rounded-md p-gutter-md flex flex-col gap-gutter-sm" data-student-id="${esc(s.id)}">
-                <div class="flex items-center justify-between gap-gutter-sm">
-                  <div class="flex flex-col">
-                    <button type="button" data-act="select-student" data-id="${esc(s.id)}" class="text-left font-body text-title-md text-light-primary underline">${esc(s.name)} (${esc(s.roll)})</button>
-                    <span class="font-body text-label-sm text-light-on-surface-variant">${st.present} Present • ${st.absent} Absent • ${st.rate}</span>
+        box.innerHTML = roster.length
+          ? roster
+              .map((s) => {
+                const t = effectiveTodayOf(s.id);
+                const st = attStats(s.id);
+                return `
+                <article class="bg-light-surface-container-lowest border border-light-outline-variant rounded-md p-gutter-md flex flex-col gap-gutter-sm">
+                  <div class="flex items-center justify-between gap-2">
+                    <div class="flex flex-col">
+                      <button type="button" data-act="select-student" data-id="${esc(s.id)}" class="text-left font-body text-title-md text-light-primary underline">${esc(s.name)} (${esc(s.roll)})</button>
+                      <span class="font-body text-label-sm text-light-on-surface-variant">${esc(s.className)} • Reg: ${esc(s.regNo || '—')}</span>
+                      <span class="font-body text-label-sm text-light-on-surface-variant">${st.present} Present • ${st.absent} Absent • ${st.rate}</span>
+                    </div>
+                    <span class="px-2.5 py-0.5 rounded-full font-body text-label-sm ${pillClasses(t)}">${esc(attLabel(t))}</span>
                   </div>
-                  <span class="px-2.5 py-0.5 rounded-full font-body text-label-sm ${pillClasses(t)}">${esc(attLabel(t))}</span>
-                </div>
-                <div class="grid grid-cols-2 gap-gutter-sm">
-                  <button type="button" data-act="att-present" data-id="${esc(s.id)}" class="py-1.5 rounded bg-light-primary text-light-on-primary font-body text-label-sm">Approve Present</button>
-                  <button type="button" data-act="att-absent" data-id="${esc(s.id)}" class="py-1.5 rounded border border-light-outline-variant text-light-secondary font-body text-label-sm">Mark Absent</button>
-                </div>
-              </article>
-            `;
-            })
-            .join('');
-        }
+                  <div class="grid grid-cols-2 gap-gutter-sm">
+                    <button type="button" data-act="att-present" data-id="${esc(s.id)}" class="py-1.5 rounded bg-light-primary text-light-on-primary font-body text-label-sm">Approve Present</button>
+                    <button type="button" data-act="att-absent" data-id="${esc(s.id)}" class="py-1.5 rounded border border-light-outline-variant text-light-secondary font-body text-label-sm">Mark Absent</button>
+                  </div>
+                </article>
+              `;
+              })
+              .join('')
+          : `<div class="bg-white border border-light-outline-variant rounded-md p-4 text-sm text-light-on-surface-variant">No students in this class yet.</div>`;
       }
     }
 
-    // Selected student detail panel (desktop) + chat preview
-    const sel = getSelectedStudent();
+    // Selected student detail & chat panel
+    const sel = state.students.find((s) => s.id === selectedStudentId) || roster[0] || null;
     if (sel) {
+      selectedStudentId = sel.id;
       const st = attStats(sel.id);
       setText('detail-student-name', `${sel.name} (${sel.roll})`);
-      setText('detail-parent-name', `Parent: ${sel.parentName || 'Not specified'}`);
+      setText(
+        'detail-parent-name',
+        `Class: ${sel.className} • Reg: ${sel.regNo || '—'} • Parent: ${sel.parentName || '—'}${sel.parentCnic ? ` • CNIC: ${sel.parentCnic}` : ''}`
+      );
       setText('detail-present', String(st.present));
       setText('detail-absent', String(st.absent));
       setText('detail-rate', st.rate);
 
-      const mParentTitle = $('m-parent-note')?.closest('article')?.querySelector('span');
-      if (mParentTitle) mParentTitle.textContent = `Message Parents (${sel.name})`;
+      const mTitle = $('m-parent-note')?.closest('article')?.querySelector('span');
+      if (mTitle) mTitle.textContent = `Message Parents (${sel.name})`;
 
-      // Render mini chat thread above parent note input if not present
       const noteInput = $('parent-note-input') || $('m-parent-note');
       if (noteInput) {
         let chatBox = $('iqra-teacher-chat');
@@ -1071,7 +1385,7 @@ if (isPublic) {
           ? msgs
               .map(
                 (m) =>
-                  `<p><strong class="text-light-primary">${esc(m.senderName)}:</strong> ${esc(m.body)}</p>`
+                  `<p><strong class="${m.senderRole === 'parent' ? 'text-slate-700' : 'text-light-primary'}">${esc(m.senderName)}:</strong> ${esc(m.body)}</p>`
               )
               .join('')
           : `<p class="text-light-on-surface-variant">No messages yet for ${esc(sel.name)}.</p>`;
@@ -1079,20 +1393,18 @@ if (isPublic) {
       }
     } else {
       setText('detail-student-name', 'No student selected');
-      setText('detail-parent-name', 'Add a student to get started');
+      setText('detail-parent-name', 'Add a student above to get started');
       setText('detail-present', '0');
       setText('detail-absent', '0');
       setText('detail-rate', '—');
     }
   }
 
-  // ---------------- SUPER ADMIN / PRINCIPAL PANEL ----------------
-  function renderSuperPortal() {
+  function renderSuper() {
     applyPrincipalToDOM();
 
-    // Live school-wide KPIs
-    const studentsPresent = state.students.filter((s) => todayOf(s.id)?.status === 'present').length;
-    const studentsAbsent = state.students.filter((s) => todayOf(s.id)?.status === 'absent').length;
+    const studentsPresent = state.students.filter((s) => effectiveTodayOf(s.id)?.status === 'present').length;
+    const studentsAbsent = state.students.filter((s) => effectiveTodayOf(s.id)?.status === 'absent').length;
     const teachersList = state.directory.filter((u) => u.role === 'teacher' || u.role === 'admin');
     const teachersPresent = teachersList.filter(
       (t) => state.staffAttendance.find((a) => a.teacherId === t.uid && a.day === today)?.status === 'present'
@@ -1117,7 +1429,7 @@ if (isPublic) {
       mobileKpis[1].textContent = `${teachersPresent} / ${teachersList.length}`;
     }
 
-    // Faculty Attendance filter tab styles
+    // Faculty filter tabs
     document.querySelectorAll('.fac-filter').forEach((btn) => {
       const active = (btn.dataset.facultyFilter || 'all') === activeFacultyFilter;
       btn.className = active
@@ -1125,7 +1437,7 @@ if (isPublic) {
         : 'fac-filter px-3 py-1.5 rounded bg-light-surface text-light-on-surface-variant border border-light-outline-variant font-body text-label-sm';
     });
 
-    // Faculty attendance table (desktop)
+    // Faculty Attendance Requests table (desktop)
     const fBody = $('faculty-body');
     if (fBody) {
       const filtered = teachersList.filter((t) => {
@@ -1133,35 +1445,31 @@ if (isPublic) {
         if (activeFacultyFilter === 'all') return true;
         return rec?.status === activeFacultyFilter;
       });
-      if (filtered.length === 0) {
-        fBody.innerHTML = `<tr><td colspan="4" class="py-5 px-3 text-center text-light-on-surface-variant">No staff entries match this filter.</td></tr>`;
-      } else {
-        fBody.innerHTML = filtered
-          .map((t) => {
-            const rec = state.staffAttendance.find((a) => a.teacherId === t.uid && a.day === today);
-            return `
-            <tr data-status="${esc(rec?.status || 'pending')}">
-              <td class="py-3 px-3 font-body text-title-md text-light-on-surface">${esc(t.fullName)}</td>
-              <td class="py-3 px-3 font-body text-body-md text-light-on-surface-variant">${esc(t.wing || t.role)}</td>
-              <td class="py-3 px-3"><span class="px-2.5 py-0.5 rounded-full font-body text-label-sm ${pillClasses(rec)}">${esc(attLabel(rec))}</span></td>
-              <td class="py-3 px-3 flex flex-wrap items-center gap-1.5">
-                <button type="button" data-act="staff-present" data-id="${esc(t.uid)}" class="px-2.5 py-1 rounded bg-light-primary text-light-on-primary font-body text-label-sm">Approve Present</button>
-                <button type="button" data-act="staff-absent" data-id="${esc(t.uid)}" class="px-2.5 py-1 rounded border border-light-outline-variant text-light-secondary font-body text-label-sm">Mark Absent</button>
-              </td>
-            </tr>
-          `;
-          })
-          .join('');
-      }
+      fBody.innerHTML = filtered.length
+        ? filtered
+            .map((t) => {
+              const rec = state.staffAttendance.find((a) => a.teacherId === t.uid && a.day === today);
+              return `
+              <tr data-status="${esc(rec?.status || 'pending')}">
+                <td class="py-3 px-3 font-body text-title-md text-light-on-surface">${esc(t.fullName)}</td>
+                <td class="py-3 px-3 font-body text-body-md text-light-on-surface-variant">${esc(t.wing || t.role)}</td>
+                <td class="py-3 px-3"><span class="px-2.5 py-0.5 rounded-full font-body text-label-sm ${pillClasses(rec)}">${esc(rec ? attLabel(rec) : 'Not Marked')}</span></td>
+                <td class="py-3 px-3 flex flex-wrap items-center gap-1.5">
+                  <button type="button" data-act="staff-present" data-id="${esc(t.uid)}" class="px-2.5 py-1 rounded bg-light-primary text-light-on-primary font-body text-label-sm">Approve Present</button>
+                  <button type="button" data-act="staff-absent" data-id="${esc(t.uid)}" class="px-2.5 py-1 rounded border border-light-outline-variant text-light-secondary font-body text-label-sm">Mark Absent</button>
+                </td>
+              </tr>
+            `;
+            })
+            .join('')
+        : `<tr><td colspan="4" class="py-5 px-3 text-center text-light-on-surface-variant">No staff entries match this filter.</td></tr>`;
     }
 
     // Teacher Salary & Receipts card (desktop)
-    const salaryHeading = [...document.querySelectorAll('h2')].find((h) =>
-      /Teacher Salary/.test(h.textContent)
-    );
-    const salaryContainer = salaryHeading?.closest('article')?.querySelector('div.flex.flex-col.gap-gutter-sm:last-of-type');
-    if (salaryContainer && teachersList.length) {
-      salaryContainer.innerHTML = teachersList
+    const salaryHeading = [...document.querySelectorAll('h2')].find((h) => /Teacher Salary/.test(h.textContent));
+    const salaryBox = salaryHeading?.closest('article')?.querySelector('div.flex.flex-col.gap-gutter-sm:last-of-type');
+    if (salaryBox && teachersList.length) {
+      salaryBox.innerHTML = teachersList
         .map((t) => {
           const bank = state.bankAccounts.find((b) => b.teacherId === t.uid);
           const sal = state.salaries.find((s) => s.teacherId === t.uid && s.month === month);
@@ -1188,10 +1496,8 @@ if (isPublic) {
         .join('');
     }
 
-    // Mobile faculty & salary cards
-    const mFacSec = [...document.querySelectorAll('h2')].find((h) =>
-      /Faculty Attendance Requests/.test(h.textContent)
-    )?.closest('section');
+    // Mobile faculty cards
+    const mFacSec = [...document.querySelectorAll('h2')].find((h) => /Faculty Attendance Requests/.test(h.textContent))?.closest('section');
     if (mFacSec && isSuperPage && !fBody) {
       const listDiv = mFacSec.querySelector('div.flex.flex-col.gap-gutter-sm');
       if (listDiv) {
@@ -1200,12 +1506,12 @@ if (isPublic) {
             const rec = state.staffAttendance.find((a) => a.teacherId === t.uid && a.day === today);
             return `
             <article class="bg-light-surface-container-lowest border border-light-outline-variant rounded-md p-gutter-md flex flex-col gap-gutter-sm">
-              <div class="flex items-center justify-between gap-gutter-sm">
+              <div class="flex items-center justify-between gap-2">
                 <div class="flex flex-col">
                   <span class="font-body text-title-md text-light-on-surface">${esc(t.fullName)}</span>
                   <span class="font-body text-label-sm text-light-on-surface-variant">${esc(t.wing || t.role)}</span>
                 </div>
-                <span class="px-2.5 py-0.5 rounded-full font-body text-label-sm ${pillClasses(rec)}">${esc(attLabel(rec))}</span>
+                <span class="px-2.5 py-0.5 rounded-full font-body text-label-sm ${pillClasses(rec)}">${esc(rec ? attLabel(rec) : 'Not Marked')}</span>
               </div>
               <div class="grid grid-cols-2 gap-gutter-sm">
                 <button type="button" data-act="staff-present" data-id="${esc(t.uid)}" class="py-1.5 rounded bg-light-primary text-light-on-primary font-body text-label-sm">Approve Present</button>
@@ -1225,7 +1531,7 @@ if (isPublic) {
       $('m-pay-sal').dataset.id = firstT.uid;
     }
 
-    // Styled Campus Management Panel (Roles, Student Linking, Quick Setup / Seed)
+    // Super Admin Management Panel (Staff Roles, Students & Reg#/CNIC Directory, Add Student / Sample Setup)
     let adminPanel = $('iqra-admin-tabs');
     if (!adminPanel) {
       adminPanel = document.createElement('section');
@@ -1243,25 +1549,8 @@ if (isPublic) {
       }">${label}</button>
     `;
 
-    const roleOptions = (currentRole) =>
-      ['pending', 'student', 'parent', 'teacher', 'admin']
-        .map(
-          (r) => `<option value="${r}" ${r === currentRole ? 'selected' : ''}>${r}</option>`
-        )
-        .join('');
-
-    const userOptions = (role, currentUid) =>
-      `<option value="">— Unlinked —</option>` +
-      state.profiles
-        .filter((u) => u.role === role)
-        .map(
-          (u) =>
-            `<option value="${esc(u.uid)}" ${u.uid === currentUid ? 'selected' : ''}>${esc(u.fullName)} (${esc(u.email)})</option>`
-        )
-        .join('');
-
     let tabBody = '';
-    if (activeSuperTab === 'roles') {
+    if (activeSuperTab === 'teachers') {
       tabBody = `
         <div class="overflow-x-auto">
           <table class="w-full text-left border-collapse text-sm">
@@ -1269,8 +1558,8 @@ if (isPublic) {
               <tr class="border-b border-light-outline-variant text-light-on-surface-variant uppercase text-xs">
                 <th class="py-2.5 px-3">User</th>
                 <th class="py-2.5 px-3">Email</th>
-                <th class="py-2.5 px-3">Wing / Class</th>
-                <th class="py-2.5 px-3">Assigned Role</th>
+                <th class="py-2.5 px-3">Wing</th>
+                <th class="py-2.5 px-3">Role</th>
               </tr>
             </thead>
             <tbody class="divide-y divide-light-outline-variant">
@@ -1283,7 +1572,9 @@ if (isPublic) {
                   <td class="py-2.5 px-3 text-light-on-surface-variant">${esc(u.wing || '—')}</td>
                   <td class="py-2.5 px-3">
                     <select data-role-uid="${esc(u.uid)}" ${u.uid === me.uid && isBootstrapped(currentUser) ? 'disabled' : ''} class="rounded border border-light-outline-variant bg-light-surface px-2.5 py-1 text-sm">
-                      ${roleOptions(u.role)}
+                      ${['pending', 'teacher', 'admin']
+                        .map((r) => `<option value="${r}" ${r === u.role ? 'selected' : ''}>${r}</option>`)
+                        .join('')}
                     </select>
                   </td>
                 </tr>
@@ -1294,7 +1585,7 @@ if (isPublic) {
           </table>
         </div>
       `;
-    } else if (activeSuperTab === 'linking') {
+    } else if (activeSuperTab === 'students') {
       tabBody = state.students.length
         ? `
         <div class="overflow-x-auto">
@@ -1303,8 +1594,9 @@ if (isPublic) {
               <tr class="border-b border-light-outline-variant text-light-on-surface-variant uppercase text-xs">
                 <th class="py-2.5 px-3">Student</th>
                 <th class="py-2.5 px-3">Class</th>
-                <th class="py-2.5 px-3">Linked Student Account</th>
-                <th class="py-2.5 px-3">Linked Parent Account</th>
+                <th class="py-2.5 px-3">Roll #</th>
+                <th class="py-2.5 px-3">Registration # (/student)</th>
+                <th class="py-2.5 px-3">Parent CNIC (/parent)</th>
               </tr>
             </thead>
             <tbody class="divide-y divide-light-outline-variant">
@@ -1312,18 +1604,11 @@ if (isPublic) {
                 .map(
                   (s) => `
                 <tr>
-                  <td class="py-2.5 px-3 font-medium">${esc(s.name)} <span class="font-mono text-xs text-light-on-surface-variant">(${esc(s.roll)})</span></td>
-                  <td class="py-2.5 px-3">${esc(s.className || '—')}</td>
-                  <td class="py-2.5 px-3">
-                    <select data-link-field="userId" data-student-id="${esc(s.id)}" class="rounded border border-light-outline-variant bg-light-surface px-2.5 py-1 text-sm max-w-xs">
-                      ${userOptions('student', s.userId)}
-                    </select>
-                  </td>
-                  <td class="py-2.5 px-3">
-                    <select data-link-field="parentId" data-student-id="${esc(s.id)}" class="rounded border border-light-outline-variant bg-light-surface px-2.5 py-1 text-sm max-w-xs">
-                      ${userOptions('parent', s.parentId)}
-                    </select>
-                  </td>
+                  <td class="py-2.5 px-3 font-medium">${esc(s.name)}</td>
+                  <td class="py-2.5 px-3">${esc(s.className)}</td>
+                  <td class="py-2.5 px-3 font-mono text-xs">${esc(s.roll)}</td>
+                  <td class="py-2.5 px-3 font-mono text-xs font-semibold text-light-primary">${esc(s.regNo || '—')}</td>
+                  <td class="py-2.5 px-3 font-mono text-xs text-light-on-surface-variant">${esc(s.parentCnic || '—')}</td>
                 </tr>
               `
                 )
@@ -1332,32 +1617,42 @@ if (isPublic) {
           </table>
         </div>
       `
-        : `<p class="text-sm text-light-on-surface-variant">No students added yet. Switch to the <strong>Add Student / Setup</strong> tab to add students or load sample records.</p>`;
+        : `<p class="text-sm text-light-on-surface-variant">No students added yet. Use the <strong>Add Student / Setup</strong> tab to add students or load sample records.</p>`;
     } else {
       tabBody = `
         <div class="grid grid-cols-1 md:grid-cols-12 gap-3 items-end">
-          <div class="md:col-span-3 flex flex-col gap-1">
-            <label for="sa-new-stu-name" class="text-xs text-light-on-surface-variant">Student Name</label>
-            <input id="sa-new-stu-name" type="text" placeholder="e.g. Ayesha Khan" class="rounded border border-light-outline-variant bg-light-surface px-3 py-2 text-sm">
+          <div class="md:col-span-2 flex flex-col gap-1">
+            <label for="sa-new-stu-class" class="text-xs text-light-on-surface-variant">Class</label>
+            <select id="sa-new-stu-class" class="rounded border border-light-outline-variant bg-light-surface px-2.5 py-2 text-sm">
+              ${CLASSES.map((c) => `<option value="${c}" ${c === 'Class 9-A' ? 'selected' : ''}>${c}</option>`).join('')}
+            </select>
           </div>
           <div class="md:col-span-2 flex flex-col gap-1">
+            <label for="sa-new-stu-name" class="text-xs text-light-on-surface-variant">Student Name</label>
+            <input id="sa-new-stu-name" type="text" placeholder="Ayesha Khan" class="rounded border border-light-outline-variant bg-light-surface px-3 py-2 text-sm">
+          </div>
+          <div class="md:col-span-2 flex flex-col gap-1">
+            <label for="sa-new-stu-reg" class="text-xs text-light-on-surface-variant">Registration #</label>
+            <input id="sa-new-stu-reg" type="text" placeholder="REG-1005" class="rounded border border-light-outline-variant bg-light-surface px-3 py-2 text-sm font-mono">
+          </div>
+          <div class="md:col-span-1 flex flex-col gap-1">
             <label for="sa-new-stu-roll" class="text-xs text-light-on-surface-variant">Roll #</label>
             <input id="sa-new-stu-roll" type="text" placeholder="#14" class="rounded border border-light-outline-variant bg-light-surface px-3 py-2 text-sm font-mono">
           </div>
           <div class="md:col-span-2 flex flex-col gap-1">
-            <label for="sa-new-stu-class" class="text-xs text-light-on-surface-variant">Class</label>
-            <input id="sa-new-stu-class" type="text" value="Class 9-A" class="rounded border border-light-outline-variant bg-light-surface px-3 py-2 text-sm">
-          </div>
-          <div class="md:col-span-3 flex flex-col gap-1">
             <label for="sa-new-stu-parent" class="text-xs text-light-on-surface-variant">Parent Name</label>
-            <input id="sa-new-stu-parent" type="text" placeholder="e.g. Tariq Mahmood" class="rounded border border-light-outline-variant bg-light-surface px-3 py-2 text-sm">
+            <input id="sa-new-stu-parent" type="text" placeholder="Tariq Mahmood" class="rounded border border-light-outline-variant bg-light-surface px-3 py-2 text-sm">
           </div>
-          <div class="md:col-span-2">
-            <button id="sa-add-student-btn" type="button" class="w-full py-2 px-3 rounded bg-light-primary text-light-on-primary font-body text-label-sm">+ Add Student</button>
+          <div class="md:col-span-2 flex flex-col gap-1">
+            <label for="sa-new-stu-cnic" class="text-xs text-light-on-surface-variant">Parent CNIC</label>
+            <input id="sa-new-stu-cnic" type="text" placeholder="61101-1234567-1" class="rounded border border-light-outline-variant bg-light-surface px-3 py-2 text-sm font-mono">
+          </div>
+          <div class="md:col-span-1">
+            <button id="sa-add-student-btn" type="button" class="w-full py-2 px-2 rounded bg-light-primary text-light-on-primary font-body text-label-sm">+ Add</button>
           </div>
         </div>
         <div class="pt-3 border-t border-light-outline-variant flex flex-wrap items-center justify-between gap-2">
-          <p class="text-xs text-light-on-surface-variant">Need starter records to test Student, Parents, and Teacher portals right away? Load a small one-time sample set (4 students + attendance + welcome remarks).</p>
+          <p class="text-xs text-light-on-surface-variant">Load starter sample records (4 students with Reg # like <b>REG-1001</b> and Parent CNIC like <b>61101-1234567-1</b>) to test Student and Parent portals immediately.</p>
           <button id="sa-seed-btn" type="button" class="px-4 py-2 rounded border border-light-primary text-light-primary font-body text-label-sm hover:bg-light-surface-container-low">Load Sample School Data</button>
         </div>
       `;
@@ -1366,12 +1661,12 @@ if (isPublic) {
     adminPanel.innerHTML = `
       <div class="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 class="font-headline text-headline-md text-light-on-surface">Campus Accounts &amp; Setup</h2>
-          <p class="font-body text-body-md text-light-on-surface-variant">Assign user roles, link student/parent logins, and manage school records.</p>
+          <h2 class="font-headline text-headline-md text-light-on-surface">Staff Roles &amp; Student Directory</h2>
+          <p class="font-body text-body-md text-light-on-surface-variant">Manage teacher access, view Registration Numbers for /student, and Parent CNICs for /parent.</p>
         </div>
         <div class="flex flex-wrap gap-2">
-          ${tabBtn('roles', 'Role Management')}
-          ${tabBtn('linking', 'Student Account Linking')}
+          ${tabBtn('teachers', 'Staff Roles')}
+          ${tabBtn('students', 'Students & Login IDs')}
           ${tabBtn('setup', 'Add Student / Setup')}
         </div>
       </div>
@@ -1379,69 +1674,133 @@ if (isPublic) {
     `;
   }
 
-  // ---------------- MUTATION ACTIONS ----------------
-  async function submitStudentAttendance(status, reasonInputId) {
-    const s = getSelectedStudent();
-    if (!s) return toast('No student record linked yet.', 'error');
-    const reason = clamp(val(reasonInputId), 300);
-    if (status === 'absent' && !reason) {
-      return toast('براہ کرم غیر حاضری کی وجہ لکھیں (Please enter absence reason).', 'error');
+  // ---------------- STAFF MUTATIONS ----------------
+  async function addStudentRecord({ name, regNo, roll, className, parentName, parentCnic }) {
+    const cleanName = clamp(name, 100);
+    const cleanRegNo = clamp(regNo, 40).toUpperCase();
+    const regKey = normalizeRegKey(cleanRegNo);
+    const cleanRoll = clamp(roll, 20);
+    const cleanClass = clamp(className || 'Class 9-A', 40);
+    const cleanParent = clamp(parentName, 100);
+    const cnicKey = normalizeCnicKey(parentCnic);
+    const displayCnic = cnicKey.length === 13 ? formatCnicDisplay(cnicKey) : '';
+
+    if (!cleanName || !regKey || !cleanRoll) {
+      toast('Enter Student Name, Registration #, and Roll #.', 'error');
+      return false;
     }
-    const attId = `${s.id}_${today}`;
-    const existing = todayOf(s.id);
-    const ref = doc(db, 'attendance', attId);
-    const isStaffUser = me.role === 'teacher' || me.role === 'admin';
+    if (parentCnic && cnicKey.length !== 13) {
+      toast('Parent CNIC must be 13 digits (e.g. 61101-1234567-1).', 'error');
+      return false;
+    }
+    if (cleanClass === 'ALL') {
+      toast('Please choose a specific class before adding a student.', 'error');
+      return false;
+    }
+
     try {
-      if (existing) {
-        if (existing.approved && !isStaffUser) {
-          return toast('Today’s attendance is already approved by teacher.', 'info');
-        }
-        await updateDoc(ref, {
-          status,
-          reason,
-          ...(isStaffUser ? { approved: true, approvedBy: me.uid } : {}),
-          updatedAt: serverTimestamp(),
-        });
-      } else {
-        await setDoc(ref, {
-          studentId: s.id,
-          studentUserId: s.userId || '',
-          studentParentId: s.parentId || '',
-          day: today,
-          status,
-          reason,
-          approved: isStaffUser,
-          markedBy: me.uid,
-          approvedBy: isStaffUser ? me.uid : '',
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-        });
+      // Ensure Registration Number is unique
+      const dupSnap = await getDoc(doc(db, 'student_lookup', regKey));
+      if (dupSnap.exists()) {
+        toast(`Registration # "${cleanRegNo}" is already assigned to another student.`, 'error');
+        return false;
       }
-      if ($(reasonInputId)) $(reasonInputId).value = '';
-      toast(`Marked ${status} for ${s.name}!`, 'success');
+
+      const stuRef = await addDoc(collection(db, 'students'), {
+        name: cleanName,
+        regNo: cleanRegNo,
+        regKey,
+        roll: cleanRoll,
+        className: cleanClass,
+        parentName: cleanParent,
+        parentCnic: displayCnic,
+        cnicKey,
+        userId: '',
+        parentId: '',
+        createdBy: me.uid,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+
+      const studentObj = {
+        id: stuRef.id,
+        name: cleanName,
+        regNo: cleanRegNo,
+        regKey,
+        roll: cleanRoll,
+        className: cleanClass,
+        parentName: cleanParent,
+        parentCnic: displayCnic,
+        cnicKey,
+      };
+
+      // Write student lookup doc (for /student)
+      await setDoc(doc(db, 'student_lookup', regKey), {
+        studentId: stuRef.id,
+        regNo: cleanRegNo,
+        name: cleanName,
+        roll: cleanRoll,
+        className: cleanClass,
+        updatedAt: serverTimestamp(),
+      });
+
+      // Write / update parent lookup doc (for /parent)
+      if (cnicKey.length === 13) {
+        const pRef = doc(db, 'parent_lookup', cnicKey);
+        const pSnap = await getDoc(pRef);
+        if (pSnap.exists()) {
+          await updateDoc(pRef, {
+            parentName: cleanParent || pSnap.data().parentName || 'Parent',
+            studentIds: arrayUnion(stuRef.id),
+            updatedAt: serverTimestamp(),
+          });
+        } else {
+          await setDoc(pRef, {
+            cnicKey,
+            parentName: cleanParent || 'Parent',
+            studentIds: [stuRef.id],
+            updatedAt: serverTimestamp(),
+          });
+        }
+      }
+
+      // Initialize portal card summary
+      await syncPortalCard(studentObj);
+
+      selectedStudentId = stuRef.id;
+      toast(`Added ${cleanName} (Reg: ${cleanRegNo}) to ${cleanClass}!`, 'success');
       await loadAllData();
+      return true;
     } catch (err) {
-      handleFirestoreError(err, OperationType.WRITE, `attendance/${attId}`);
+      handleFirestoreError(err, OperationType.CREATE, 'students');
+      return false;
     }
   }
 
-  async function teacherApproveAttendance(studentId, status) {
+  async function approveStudentAttendance(studentId, status) {
     const s = state.students.find((x) => x.id === studentId);
     if (!s) return;
     const attId = `${studentId}_${today}`;
-    const existing = todayOf(studentId);
-    const ref = doc(db, 'attendance', attId);
+    const existing = state.attendance.find((a) => a.studentId === studentId && a.day === today);
+    const req = state.portalRequests.find((r) => r.studentId === studentId && r.day === today);
+    const reason = clamp(
+      req?.reason || existing?.reason || (status === 'present' ? 'Approved by teacher' : 'Marked absent by teacher'),
+      300
+    );
+
     try {
+      const ref = doc(db, 'attendance', attId);
       if (existing) {
         await updateDoc(ref, {
           status,
-          reason: clamp(existing.reason || '', 300),
+          reason,
           approved: true,
           approvedBy: me.uid,
-          studentUserId: s.userId || '',
-          studentParentId: s.parentId || '',
           updatedAt: serverTimestamp(),
         });
+        existing.status = status;
+        existing.reason = reason;
+        existing.approved = true;
       } else {
         await setDoc(ref, {
           studentId,
@@ -1449,14 +1808,28 @@ if (isPublic) {
           studentParentId: s.parentId || '',
           day: today,
           status,
-          reason: status === 'present' ? 'Approved by teacher' : 'Marked absent by teacher',
+          reason,
           approved: true,
           markedBy: me.uid,
           approvedBy: me.uid,
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
         });
+        state.attendance.push({ studentId, day: today, status, reason, approved: true });
       }
+
+      // Mark any pending portal_request as approved
+      if (req && !req.approved) {
+        await updateDoc(doc(db, 'portal_requests', req.id), {
+          status,
+          reason,
+          approved: true,
+          updatedAt: serverTimestamp(),
+        }).catch(() => {});
+      }
+
+      // Refresh portal card so /student and /parent immediately reflect the approval
+      await syncPortalCard(s);
       toast(`${s.name}: ${status === 'present' ? 'Approved Present' : 'Marked Absent'}`, 'success');
       await loadAllData();
     } catch (err) {
@@ -1466,21 +1839,19 @@ if (isPublic) {
 
   async function submitSelfAttendance(status) {
     const recId = `${me.uid}_${today}`;
-    const existing = state.staffAttendance.find(
-      (x) => x.teacherId === me.uid && x.day === today
-    );
+    const existing = state.staffAttendance.find((x) => x.teacherId === me.uid && x.day === today);
     if (existing && me.role !== 'admin') {
       return toast('Already submitted and locked for Super Admin review.', 'info');
     }
-    const ref = doc(db, 'staff_attendance', recId);
     try {
+      const ref = doc(db, 'staff_attendance', recId);
       if (existing && me.role === 'admin') {
         await updateDoc(ref, {
           status,
           approved: true,
           approvedBy: me.uid,
           teacherName: clamp(me.fullName, 100),
-          wing: clamp(me.wing || '', 60),
+          wing: clamp(me.wing || 'Faculty', 60),
           updatedAt: serverTimestamp(),
         });
       } else {
@@ -1496,7 +1867,7 @@ if (isPublic) {
           updatedAt: serverTimestamp(),
         });
       }
-      toast(`Self-attendance marked ${status}!`, 'success');
+      toast(`Self-attendance marked ${status}! Sent to Super Admin for approval.`, 'success');
       await loadAllData();
     } catch (err) {
       handleFirestoreError(err, OperationType.WRITE, `staff_attendance/${recId}`);
@@ -1504,27 +1875,25 @@ if (isPublic) {
   }
 
   async function approveStaffAttendance(teacherId, status) {
-    const teacher = state.directory.find((u) => u.uid === teacherId);
+    const t = state.directory.find((u) => u.uid === teacherId);
     const recId = `${teacherId}_${today}`;
-    const existing = state.staffAttendance.find(
-      (x) => x.teacherId === teacherId && x.day === today
-    );
-    const ref = doc(db, 'staff_attendance', recId);
+    const existing = state.staffAttendance.find((x) => x.teacherId === teacherId && x.day === today);
     try {
+      const ref = doc(db, 'staff_attendance', recId);
       if (existing) {
         await updateDoc(ref, {
           status,
           approved: true,
           approvedBy: me.uid,
-          teacherName: clamp(teacher?.fullName || existing.teacherName || 'Teacher', 100),
-          wing: clamp(teacher?.wing || existing.wing || '', 60),
+          teacherName: clamp(t?.fullName || existing.teacherName || 'Teacher', 100),
+          wing: clamp(t?.wing || existing.wing || 'Faculty', 60),
           updatedAt: serverTimestamp(),
         });
       } else {
         await setDoc(ref, {
           teacherId,
-          teacherName: clamp(teacher?.fullName || 'Teacher', 100),
-          wing: clamp(teacher?.wing || 'Faculty', 60),
+          teacherName: clamp(t?.fullName || 'Teacher', 100),
+          wing: clamp(t?.wing || 'Faculty', 60),
           day: today,
           status,
           approved: true,
@@ -1533,20 +1902,18 @@ if (isPublic) {
           updatedAt: serverTimestamp(),
         });
       }
-      toast(`Staff attendance updated: ${status}`, 'success');
+      toast(`${t?.fullName || 'Teacher'}: ${status === 'present' ? 'Approved Present' : 'Marked Absent'}`, 'success');
       await loadAllData();
     } catch (err) {
       handleFirestoreError(err, OperationType.WRITE, `staff_attendance/${recId}`);
     }
   }
 
-  async function sendMessage(inputId, studentId, category = 'Note') {
-    const s = state.students.find((x) => x.id === studentId);
+  async function sendTeacherRemark(inputId) {
+    const s = state.students.find((x) => x.id === selectedStudentId);
     const body = clamp(val(inputId), 1000);
-    if (!s || !body) return toast('Please enter a message first.', 'error');
-    const senderRole = ['student', 'parent', 'teacher', 'admin'].includes(me.role)
-      ? me.role
-      : 'parent';
+    if (!s || !body) return toast('Please select a student and write a note.', 'error');
+    const senderRole = me.role === 'admin' ? 'admin' : 'teacher';
     try {
       await addDoc(collection(db, 'messages'), {
         studentId: s.id,
@@ -1555,10 +1922,19 @@ if (isPublic) {
         senderId: me.uid,
         senderName: clamp(me.fullName, 100),
         senderRole,
-        category: clamp(category, 40),
+        category: 'Teacher Remark',
         body,
         createdAt: serverTimestamp(),
       });
+      state.messages.push({
+        studentId: s.id,
+        senderName: me.fullName,
+        senderRole,
+        category: 'Teacher Remark',
+        body,
+        createdAt: { toMillis: () => Date.now() },
+      });
+      await syncPortalCard(s);
       if ($(inputId)) $(inputId).value = '';
       if ($('parent-note-status')) {
         $('parent-note-status').hidden = false;
@@ -1566,54 +1942,22 @@ if (isPublic) {
           if ($('parent-note-status')) $('parent-note-status').hidden = true;
         }, 2500);
       }
-      toast('Message sent!', 'success');
+      toast(`Remark delivered to ${s.name}'s Parents Portal!`, 'success');
       await loadAllData();
     } catch (err) {
       handleFirestoreError(err, OperationType.CREATE, 'messages');
     }
   }
 
-  async function addStudent(nameId, rollId, parentId, classId) {
-    const name = clamp(val(nameId), 100);
-    const roll = clamp(val(rollId), 20);
-    const parentName = clamp(val(parentId), 100);
-    const className = clamp(classId ? val(classId) : 'Class 9-A', 40) || 'Class 9-A';
-    if (!name || !roll) return toast('Enter student name and roll number.', 'error');
-    try {
-      const ref = await addDoc(collection(db, 'students'), {
-        name,
-        roll,
-        className,
-        parentName,
-        userId: '',
-        parentId: '',
-        createdBy: me.uid,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
-      selectedStudentId = ref.id;
-      if ($(nameId)) $(nameId).value = '';
-      if ($(rollId)) $(rollId).value = '';
-      if ($(parentId)) $(parentId).value = '';
-      toast(`Added ${name} (${roll})!`, 'success');
-      await loadAllData();
-    } catch (err) {
-      handleFirestoreError(err, OperationType.CREATE, 'students');
-    }
-  }
-
   async function saveBankAccount(method, title, number) {
     const cleanTitle = clamp(title, 100);
     const cleanNum = clamp(number, 40);
-    const allowedMethod = ['JazzCash', 'Easypaisa', 'Bank Account'].includes(method)
-      ? method
-      : 'JazzCash';
+    const allowedMethod = ['JazzCash', 'Easypaisa', 'Bank Account'].includes(method) ? method : 'JazzCash';
     if (!cleanTitle || cleanNum.length < 4) {
-      return toast('Enter valid account title and number.', 'error');
+      return toast('Enter a valid account title and number.', 'error');
     }
-    const ref = doc(db, 'bank_accounts', me.uid);
     try {
-      await setDoc(ref, {
+      await setDoc(doc(db, 'bank_accounts', me.uid), {
         teacherId: me.uid,
         method: allowedMethod,
         title: cleanTitle,
@@ -1631,14 +1975,8 @@ if (isPublic) {
     const name = clamp(val(inputId), 100);
     if (!name) return toast('Display name cannot be empty.', 'error');
     try {
-      await updateDoc(doc(db, 'profiles', me.uid), {
-        fullName: name,
-        updatedAt: serverTimestamp(),
-      });
-      await updateDoc(doc(db, 'directory', me.uid), {
-        fullName: name,
-        updatedAt: serverTimestamp(),
-      });
+      await updateDoc(doc(db, 'profiles', me.uid), { fullName: name, updatedAt: serverTimestamp() });
+      await updateDoc(doc(db, 'directory', me.uid), { fullName: name, updatedAt: serverTimestamp() });
       me.fullName = name;
       toast('Display name updated!', 'success');
       await loadAllData();
@@ -1651,7 +1989,7 @@ if (isPublic) {
     const principalName = clamp(val(nameId), 100);
     const principalPhone = clamp(val(phoneId), 30);
     if (!principalName || principalPhone.length < 5) {
-      return toast('Enter valid principal name and phone.', 'error');
+      return toast('Enter a valid principal name and phone.', 'error');
     }
     try {
       await setDoc(doc(db, 'school_settings', 'principal'), {
@@ -1672,7 +2010,7 @@ if (isPublic) {
       });
       me.fullName = principalName;
       me.phone = principalPhone;
-      toast('Principal info updated across all portals!', 'success');
+      toast('Principal info updated across the entire website!', 'success');
       await loadAllData();
     } catch (err) {
       handleFirestoreError(err, OperationType.WRITE, 'school_settings/principal');
@@ -1682,9 +2020,7 @@ if (isPublic) {
   async function markSalaryPaid(teacherId) {
     const t = state.directory.find((u) => u.uid === teacherId);
     const salId = `${teacherId}_${month}`;
-    const existing = state.salaries.find(
-      (s) => s.teacherId === teacherId && s.month === month
-    );
+    const existing = state.salaries.find((s) => s.teacherId === teacherId && s.month === month);
     const receiptName = clamp(pendingReceipts[teacherId] || existing?.receiptName || '', 120);
     try {
       await setDoc(doc(db, 'salaries', salId), {
@@ -1711,30 +2047,49 @@ if (isPublic) {
         return toast('Sample school data is already loaded.', 'info');
       }
       const samples = [
-        { id: 'stu_ayesha_14', name: 'Ayesha Khan', roll: '#14', className: 'Class 9-A', parentName: 'Tariq Mahmood', status: 'present', reason: 'On time (07:48 AM)', approved: true },
-        { id: 'stu_hamza_08', name: 'Hamza Tariq', roll: '#08', className: 'Class 9-A', parentName: 'Tariq Javed', status: 'absent', reason: 'Fever — parent called office', approved: false },
-        { id: 'stu_zainab_21', name: 'Zainab Raza', roll: '#21', className: 'Class 9-A', parentName: 'Razaullah Khan', status: 'present', reason: 'On time (07:52 AM)', approved: true },
-        { id: 'stu_usman_19', name: 'Usman Siddiqui', roll: '#19', className: 'Class 9-A', parentName: 'Imran Siddiqui', status: 'absent', reason: 'Dental appointment', approved: false },
+        { id: 'stu_ayesha_14', name: 'Ayesha Khan', regNo: 'REG-1001', regKey: 'REG-1001', roll: '#14', className: 'Class 9-A', parentName: 'Tariq Mahmood', parentCnic: '61101-1234567-1', cnicKey: '6110112345671', status: 'present', reason: 'On time (07:48 AM)', approved: true },
+        { id: 'stu_hamza_08', name: 'Hamza Tariq', regNo: 'REG-1002', regKey: 'REG-1002', roll: '#08', className: 'Class 9-A', parentName: 'Tariq Javed', parentCnic: '61101-2345678-3', cnicKey: '6110123456783', status: 'absent', reason: 'Fever — parent called office', approved: false },
+        { id: 'stu_zainab_21', name: 'Zainab Raza', regNo: 'REG-1003', regKey: 'REG-1003', roll: '#21', className: 'Class 10-A', parentName: 'Razaullah Khan', parentCnic: '61101-3456789-5', cnicKey: '6110134567895', status: 'present', reason: 'On time (07:52 AM)', approved: true },
+        { id: 'stu_usman_19', name: 'Usman Siddiqui', regNo: 'REG-1004', regKey: 'REG-1004', roll: '#19', className: 'Class 8-A', parentName: 'Imran Siddiqui', parentCnic: '61101-4567890-7', cnicKey: '6110145678907', status: 'absent', reason: 'Dental appointment', approved: false },
       ];
-      const studentBatch = writeBatch(db);
+
+      const batch1 = writeBatch(db);
       for (const s of samples) {
-        studentBatch.set(doc(db, 'students', s.id), {
+        batch1.set(doc(db, 'students', s.id), {
           name: s.name,
+          regNo: s.regNo,
+          regKey: s.regKey,
           roll: s.roll,
           className: s.className,
           parentName: s.parentName,
+          parentCnic: s.parentCnic,
+          cnicKey: s.cnicKey,
           userId: '',
           parentId: '',
           createdBy: me.uid,
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
         });
+        batch1.set(doc(db, 'student_lookup', s.regKey), {
+          studentId: s.id,
+          regNo: s.regNo,
+          name: s.name,
+          roll: s.roll,
+          className: s.className,
+          updatedAt: serverTimestamp(),
+        });
+        batch1.set(doc(db, 'parent_lookup', s.cnicKey), {
+          cnicKey: s.cnicKey,
+          parentName: s.parentName,
+          studentIds: [s.id],
+          updatedAt: serverTimestamp(),
+        });
       }
-      await studentBatch.commit();
+      await batch1.commit();
 
-      const childBatch = writeBatch(db);
+      const batch2 = writeBatch(db);
       for (const s of samples) {
-        childBatch.set(doc(db, 'attendance', `${s.id}_${today}`), {
+        batch2.set(doc(db, 'attendance', `${s.id}_${today}`), {
           studentId: s.id,
           studentUserId: '',
           studentParentId: '',
@@ -1747,8 +2102,29 @@ if (isPublic) {
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
         });
+        batch2.set(doc(db, 'portal_cards', s.id), {
+          studentId: s.id,
+          regKey: s.regKey,
+          regNo: s.regNo,
+          name: s.name,
+          roll: s.roll,
+          className: s.className,
+          parentName: s.parentName,
+          presentCount: s.status === 'present' ? 1 : 0,
+          absentCount: s.status === 'absent' ? 1 : 0,
+          rate: s.status === 'present' ? '100%' : '0%',
+          todayDay: today,
+          todayStatus: s.status,
+          todayReason: s.reason,
+          todayApproved: s.approved,
+          recentHistory: [{ day: today, status: s.status, reason: s.reason, approved: s.approved }],
+          recentMessages: s.id === 'stu_ayesha_14'
+            ? [{ senderName: me.fullName, senderRole: 'admin', category: 'Uniform Check', body: 'Uniform neat and clean. Great class participation today.', time: '08:15 AM' }]
+            : [],
+          updatedAt: serverTimestamp(),
+        });
       }
-      childBatch.set(doc(db, 'messages', 'msg_welcome_ayesha'), {
+      batch2.set(doc(db, 'messages', 'msg_welcome_ayesha'), {
         studentId: 'stu_ayesha_14',
         studentUserId: '',
         studentParentId: '',
@@ -1756,59 +2132,85 @@ if (isPublic) {
         senderName: clamp(me.fullName, 100),
         senderRole: 'admin',
         category: 'Uniform Check',
-        body: 'Uniform neat and clean. Ayesha completed her morning science quiz on time.',
+        body: 'Uniform neat and clean. Great class participation today.',
         createdAt: serverTimestamp(),
       });
-      childBatch.set(metaRef, {
+      batch2.set(metaRef, {
         seeded: true,
         seededBy: me.uid,
         createdAt: serverTimestamp(),
       });
-      await childBatch.commit();
-      toast('Sample school data loaded into Firestore!', 'success');
+      await batch2.commit();
+      toast('Sample data loaded! Test /student with REG-1001 and /parent with 61101-1234567-1.', 'success');
       await loadAllData();
     } catch (err) {
       handleFirestoreError(err, OperationType.WRITE, 'meta/sample_seed');
     }
   }
 
-  // ---------------- EVENT LISTENERS ----------------
+  // ---------------- EVENTS ----------------
+  document.addEventListener('change', async (e) => {
+    const t = e.target;
+    if (t.id === 'teacher-class-select' || t.id === 'm-teacher-class-select') {
+      selectedClass = t.value;
+      const list = getFilteredStudents();
+      if (!list.some((s) => s.id === selectedStudentId)) {
+        selectedStudentId = list[0]?.id || null;
+      }
+      renderTeacher();
+      return;
+    }
+
+    if (t.dataset.receiptFor) {
+      const file = t.files?.[0];
+      if (file) {
+        pendingReceipts[t.dataset.receiptFor] = clamp(file.name, 120);
+        toast(`Selected receipt: ${file.name}. Click Mark Paid / Update Receipt to save.`, 'info');
+        renderSuper();
+      }
+      return;
+    }
+
+    if (t.dataset.roleUid) {
+      const uid = t.dataset.roleUid;
+      const newRole = t.value;
+      if (!['pending', 'teacher', 'admin'].includes(newRole)) return;
+      try {
+        await updateDoc(doc(db, 'profiles', uid), { role: newRole, updatedAt: serverTimestamp() });
+        await updateDoc(doc(db, 'directory', uid), { role: newRole, updatedAt: serverTimestamp() });
+        const adminRef = doc(db, 'admins', uid);
+        if (newRole === 'admin') {
+          await setDoc(adminRef, { uid, grantedBy: me.uid, createdAt: serverTimestamp() });
+        } else if (uid !== me.uid) {
+          await deleteDoc(adminRef).catch(() => {});
+        }
+        toast(`Role updated to ${newRole}!`, 'success');
+        await loadAllData();
+      } catch (err) {
+        handleFirestoreError(err, OperationType.UPDATE, `profiles/${uid}`);
+      }
+    }
+  });
+
   document.addEventListener('click', async (e) => {
     const t = e.target;
     const btn = t.closest('button');
 
-    // Click student row in Teacher desktop table
     const row = t.closest('tr.student-row');
     if (row && !btn && row.dataset.studentId) {
       selectedStudentId = row.dataset.studentId;
-      renderTeacherPortal();
-      return;
+      return renderTeacher();
     }
 
     if (!btn) return;
-
-    // Student portal log filter tabs
-    if (btn.classList.contains('log-filter')) {
-      activeStudentLogFilter = (btn.dataset.filter || 'all').toLowerCase();
-      renderStudentPortal();
-      return;
-    }
-
-    // Super admin faculty filter tabs
     if (btn.classList.contains('fac-filter')) {
       activeFacultyFilter = (btn.dataset.facultyFilter || 'all').toLowerCase();
-      renderSuperPortal();
-      return;
+      return renderSuper();
     }
-
-    // Super admin management tabs
     if (btn.dataset.superTab) {
       activeSuperTab = btn.dataset.superTab;
-      renderSuperPortal();
-      return;
+      return renderSuper();
     }
-
-    // Teacher preset parent note buttons
     if (btn.classList.contains('preset-note-btn')) {
       if ($('parent-note-input')) {
         $('parent-note-input').value = btn.textContent.trim();
@@ -1816,41 +2218,74 @@ if (isPublic) {
       }
       return;
     }
-
     if (!me) return;
 
-    // Data-act handlers
     const act = btn.dataset.act;
     const id = btn.dataset.id;
     try {
-      if (act === 'att-present' && id) return await teacherApproveAttendance(id, 'present');
-      if (act === 'att-absent' && id) return await teacherApproveAttendance(id, 'absent');
+      if (act === 'att-present' && id) return await approveStudentAttendance(id, 'present');
+      if (act === 'att-absent' && id) return await approveStudentAttendance(id, 'absent');
       if (act === 'select-student' && id) {
         selectedStudentId = id;
-        return renderTeacherPortal();
+        return renderTeacher();
       }
       if (act === 'staff-present' && id) return await approveStaffAttendance(id, 'present');
       if (act === 'staff-absent' && id) return await approveStaffAttendance(id, 'absent');
       if (act === 'pay-salary' && id) return await markSalaryPaid(id);
 
-      // ID-based handlers
       switch (btn.id) {
-        case 'btn-mark-present':
-          return await submitStudentAttendance('present', 'absence-reason-input');
-        case 'btn-mark-absent':
-          return await submitStudentAttendance('absent', 'absence-reason-input');
-        case 'm-btn-present':
-          return await submitStudentAttendance('present', 'm-reason-input');
-        case 'm-btn-absent':
-          return await submitStudentAttendance('absent', 'm-reason-input');
-        case 'p-send-btn':
-          return await sendMessage('p-msg-input', selectedStudentId, 'Parent Note');
-        case 'mp-send':
-          return await sendMessage('mp-input', selectedStudentId, 'Parent Note');
+        case 'add-student-btn': {
+          const ok = await addStudentRecord({
+            name: val('new-student-name'),
+            regNo: val('new-student-reg'),
+            roll: val('new-student-roll'),
+            className: val('teacher-class-select'),
+            parentName: val('new-student-parent'),
+            parentCnic: val('new-student-cnic'),
+          });
+          if (ok) {
+            ['new-student-name', 'new-student-reg', 'new-student-roll', 'new-student-parent', 'new-student-cnic'].forEach((i) => {
+              if ($(i)) $(i).value = '';
+            });
+          }
+          break;
+        }
+        case 'm-add-student-btn': {
+          const ok = await addStudentRecord({
+            name: val('m-new-stu-name'),
+            regNo: val('m-new-stu-reg'),
+            roll: val('m-new-stu-roll'),
+            className: val('m-teacher-class-select'),
+            parentName: val('m-new-stu-parent'),
+            parentCnic: val('m-new-stu-cnic'),
+          });
+          if (ok) {
+            ['m-new-stu-name', 'm-new-stu-reg', 'm-new-stu-roll', 'm-new-stu-parent', 'm-new-stu-cnic'].forEach((i) => {
+              if ($(i)) $(i).value = '';
+            });
+          }
+          break;
+        }
+        case 'sa-add-student-btn': {
+          const ok = await addStudentRecord({
+            name: val('sa-new-stu-name'),
+            regNo: val('sa-new-stu-reg'),
+            roll: val('sa-new-stu-roll'),
+            className: val('sa-new-stu-class'),
+            parentName: val('sa-new-stu-parent'),
+            parentCnic: val('sa-new-stu-cnic'),
+          });
+          if (ok) {
+            ['sa-new-stu-name', 'sa-new-stu-reg', 'sa-new-stu-roll', 'sa-new-stu-parent', 'sa-new-stu-cnic'].forEach((i) => {
+              if ($(i)) $(i).value = '';
+            });
+          }
+          break;
+        }
         case 'send-parent-note-btn':
-          return await sendMessage('parent-note-input', selectedStudentId, 'Teacher Remark');
+          return await sendTeacherRemark('parent-note-input');
         case 'm-send-parent':
-          return await sendMessage('m-parent-note', selectedStudentId, 'Teacher Remark');
+          return await sendTeacherRemark('m-parent-note');
         case 'self-present-btn':
         case 'm-self-present':
           return await submitSelfAttendance('present');
@@ -1867,21 +2302,8 @@ if (isPublic) {
           const card = btn.closest('article');
           const sel = card?.querySelector('select');
           const inputs = card?.querySelectorAll('input') || [];
-          return await saveBankAccount(
-            sel?.value || 'JazzCash',
-            inputs[0]?.value || '',
-            inputs[1]?.value || ''
-          );
+          return await saveBankAccount(sel?.value || 'JazzCash', inputs[0]?.value || '', inputs[1]?.value || '');
         }
-        case 'add-student-btn':
-          return await addStudent('new-student-name', 'new-student-roll', 'new-student-parent');
-        case 'sa-add-student-btn':
-          return await addStudent(
-            'sa-new-stu-name',
-            'sa-new-stu-roll',
-            'sa-new-stu-parent',
-            'sa-new-stu-class'
-          );
         case 'sa-save-profile':
           return await savePrincipalInfo('sa-name-input', 'sa-phone-input');
         case 'm-sa-save':
@@ -1897,119 +2319,26 @@ if (isPublic) {
     }
   });
 
-  // Enter-key support on message inputs
-  document.addEventListener('keydown', (e) => {
-    if (e.key !== 'Enter') return;
-    if (e.target.id === 'p-msg-input') $('p-send-btn')?.click();
-    else if (e.target.id === 'mp-input') $('mp-send')?.click();
-    else if (e.target.id === 'm-parent-note') $('m-send-parent')?.click();
-  });
-
-  // Change listeners (student picker, role dropdown, student linking, receipt file)
-  document.addEventListener('change', async (e) => {
-    const t = e.target;
-    if (t.id === 'iqra-student-picker') {
-      selectedStudentId = t.value;
-      renderCurrentPortal();
-      return;
-    }
-
-    if (t.dataset.receiptFor) {
-      const file = t.files?.[0];
-      if (file) {
-        pendingReceipts[t.dataset.receiptFor] = clamp(file.name, 120);
-        toast(`Selected receipt: ${file.name}. Click Mark Paid / Update Receipt to save.`, 'info');
-        renderSuperPortal();
-      }
-      return;
-    }
-
-    if (t.dataset.roleUid) {
-      const uid = t.dataset.roleUid;
-      const newRole = t.value;
-      if (!['pending', 'student', 'parent', 'teacher', 'admin'].includes(newRole)) return;
-      try {
-        await updateDoc(doc(db, 'profiles', uid), {
-          role: newRole,
-          updatedAt: serverTimestamp(),
-        });
-        await updateDoc(doc(db, 'directory', uid), {
-          role: newRole,
-          updatedAt: serverTimestamp(),
-        });
-        const adminRef = doc(db, 'admins', uid);
-        if (newRole === 'admin') {
-          await setDoc(adminRef, {
-            uid,
-            grantedBy: me.uid,
-            createdAt: serverTimestamp(),
-          });
-        } else if (uid !== me.uid) {
-          await deleteDoc(adminRef).catch(() => {});
-        }
-        toast(`Role updated to ${newRole}`, 'success');
-        await loadAllData();
-      } catch (err) {
-        handleFirestoreError(err, OperationType.UPDATE, `profiles/${uid}`);
-      }
-      return;
-    }
-
-    if (t.dataset.linkField && t.dataset.studentId) {
-      const field = t.dataset.linkField;
-      const studentId = t.dataset.studentId;
-      const linkedUid = t.value || '';
-      if (!['userId', 'parentId'].includes(field)) return;
-      try {
-        await updateDoc(doc(db, 'students', studentId), {
-          [field]: linkedUid,
-          updatedAt: serverTimestamp(),
-        });
-        // Sync existing attendance records so linked parent/student immediately sees history
-        const attField = field === 'userId' ? 'studentUserId' : 'studentParentId';
-        const related = state.attendance.filter((a) => a.studentId === studentId);
-        if (related.length) {
-          const batch = writeBatch(db);
-          related.forEach((a) => {
-            batch.update(doc(db, 'attendance', a.id), {
-              [attField]: linkedUid,
-              updatedAt: serverTimestamp(),
-            });
-          });
-          await batch.commit();
-        }
-        toast('Account link updated!', 'success');
-        await loadAllData();
-      } catch (err) {
-        handleFirestoreError(err, OperationType.UPDATE, `students/${studentId}`);
-      }
-    }
-  });
-
-  async function bootForUser(user) {
+  async function bootStaff(user) {
     currentUser = user;
     if (!user) {
       me = null;
-      return showLoginScreen();
+      return showStaffLogin();
     }
-    showLoading('پروفائل اور ڈیٹا لوڈ ہو رہا ہے…');
+    showLoading('Loading profile and school records...');
     try {
       me = await ensureProfile(user);
     } catch (err) {
       console.error(err);
-      return showLoginScreen('Unable to load user profile from Firestore.');
+      return showStaffLogin('Unable to load user profile from Firestore.');
     }
-
     if (me.role === 'pending') {
-      return showLoginScreen('', true);
+      return showStaffLogin('', true);
     }
     if (!needRoles.includes(me.role)) {
-      return showLoginScreen(
-        `آپ کے اکاؤنٹ (${me.role}) کو اس پورٹل کی اجازت نہیں ہے۔ Use the top bar to open your allowed portal.`
-      );
+      return showStaffLogin(`Your account (${me.role}) does not have access to this portal.`);
     }
-
-    veil.hidden = true;
+    getVeil().hidden = true;
     try {
       await loadAllData();
     } catch (err) {
@@ -2018,7 +2347,5 @@ if (isPublic) {
     }
   }
 
-  onAuthStateChanged(auth, (user) => {
-    bootForUser(user);
-  });
+  onAuthStateChanged(auth, (user) => bootStaff(user));
 }

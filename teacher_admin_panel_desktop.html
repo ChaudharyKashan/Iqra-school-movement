@@ -279,22 +279,51 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
             </div>
           </div>
 
-          <!-- Add New Student Bar -->
-          <div class="bg-light-surface-container-low border border-light-outline-variant rounded-md p-gutter-md grid grid-cols-12 gap-gutter-sm items-end">
-            <div class="col-span-4 flex flex-col gap-gutter-xs">
-              <label for="new-student-name" class="font-body text-label-sm text-light-on-surface-variant">Student Name</label>
-              <input id="new-student-name" type="text" placeholder="e.g. Sara Ali" class="w-full rounded border border-light-outline-variant bg-light-surface-container-lowest px-3 py-1.5 font-body text-body-md text-light-on-surface">
+          <!-- Class Filter & Add New Student Bar -->
+          <div class="bg-light-surface-container-low border border-light-outline-variant rounded-md p-gutter-md flex flex-col gap-gutter-sm">
+            <div class="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-light-outline-variant">
+              <div class="flex items-center gap-2">
+                <label for="teacher-class-select" class="font-body text-label-sm text-light-on-surface font-semibold">Select Class:</label>
+                <select id="teacher-class-select" class="rounded border border-light-outline-variant bg-light-surface-container-lowest px-3 py-1.5 font-body text-body-md text-light-on-surface">
+                  <option value="ALL">All Classes</option>
+                  <option value="Class 1-A">Class 1-A</option>
+                  <option value="Class 2-A">Class 2-A</option>
+                  <option value="Class 3-A">Class 3-A</option>
+                  <option value="Class 4-A">Class 4-A</option>
+                  <option value="Class 5-A">Class 5-A</option>
+                  <option value="Class 6-A">Class 6-A</option>
+                  <option value="Class 7-A">Class 7-A</option>
+                  <option value="Class 8-A">Class 8-A</option>
+                  <option value="Class 9-A" selected>Class 9-A</option>
+                  <option value="Class 10-A">Class 10-A</option>
+                </select>
+              </div>
+              <span class="font-body text-label-sm text-light-on-surface-variant">Students open /student with Reg # • Parents open /parent with CNIC</span>
             </div>
-            <div class="col-span-2 flex flex-col gap-gutter-xs">
-              <label for="new-student-roll" class="font-body text-label-sm text-light-on-surface-variant">Roll #</label>
-              <input id="new-student-roll" type="text" placeholder="#33" class="w-full rounded border border-light-outline-variant bg-light-surface-container-lowest px-3 py-1.5 font-mono text-mono-md text-light-on-surface">
-            </div>
-            <div class="col-span-4 flex flex-col gap-gutter-xs">
-              <label for="new-student-parent" class="font-body text-label-sm text-light-on-surface-variant">Parent Name</label>
-              <input id="new-student-parent" type="text" placeholder="e.g. Kamran Ali" class="w-full rounded border border-light-outline-variant bg-light-surface-container-lowest px-3 py-1.5 font-body text-body-md text-light-on-surface">
-            </div>
-            <div class="col-span-2">
-              <button id="add-student-btn" type="button" class="w-full px-3 py-2 rounded bg-light-primary text-light-on-primary font-body text-label-sm hover:bg-light-primary-container">+ Add</button>
+            <div class="grid grid-cols-12 gap-gutter-sm items-end">
+              <div class="col-span-3 flex flex-col gap-gutter-xs">
+                <label for="new-student-name" class="font-body text-label-sm text-light-on-surface-variant">Student Name</label>
+                <input id="new-student-name" type="text" placeholder="e.g. Sara Ali" class="w-full rounded border border-light-outline-variant bg-light-surface-container-lowest px-3 py-1.5 font-body text-body-md text-light-on-surface">
+              </div>
+              <div class="col-span-2 flex flex-col gap-gutter-xs">
+                <label for="new-student-reg" class="font-body text-label-sm text-light-on-surface-variant">Registration #</label>
+                <input id="new-student-reg" type="text" placeholder="e.g. REG-1005" class="w-full rounded border border-light-outline-variant bg-light-surface-container-lowest px-3 py-1.5 font-mono text-mono-md text-light-on-surface">
+              </div>
+              <div class="col-span-1 flex flex-col gap-gutter-xs">
+                <label for="new-student-roll" class="font-body text-label-sm text-light-on-surface-variant">Roll #</label>
+                <input id="new-student-roll" type="text" placeholder="#33" class="w-full rounded border border-light-outline-variant bg-light-surface-container-lowest px-3 py-1.5 font-mono text-mono-md text-light-on-surface">
+              </div>
+              <div class="col-span-2 flex flex-col gap-gutter-xs">
+                <label for="new-student-parent" class="font-body text-label-sm text-light-on-surface-variant">Parent Name</label>
+                <input id="new-student-parent" type="text" placeholder="e.g. Kamran Ali" class="w-full rounded border border-light-outline-variant bg-light-surface-container-lowest px-3 py-1.5 font-body text-body-md text-light-on-surface">
+              </div>
+              <div class="col-span-2 flex flex-col gap-gutter-xs">
+                <label for="new-student-cnic" class="font-body text-label-sm text-light-on-surface-variant">Parent CNIC</label>
+                <input id="new-student-cnic" type="text" placeholder="61101-1234567-1" class="w-full rounded border border-light-outline-variant bg-light-surface-container-lowest px-3 py-1.5 font-mono text-mono-md text-light-on-surface">
+              </div>
+              <div class="col-span-2">
+                <button id="add-student-btn" type="button" class="w-full px-3 py-2 rounded bg-light-primary text-light-on-primary font-body text-label-sm hover:bg-light-primary-container">+ Add Student</button>
+              </div>
             </div>
           </div>
 
@@ -372,7 +401,7 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
             </div>
             <div class="bg-light-surface-container-low border border-light-outline-variant rounded p-gutter-sm flex flex-col">
               <span id="detail-absent" class="font-headline text-headline-sm text-light-secondary tabular-nums">2</span>
-              <span class="font-body text-label-sm text-light-on-surface-variant">Chhutti / Absent</span>
+              <span class="font-body text-label-sm text-light-on-surface-variant">Absent</span>
             </div>
             <div class="bg-light-surface-container-low border border-light-outline-variant rounded p-gutter-sm flex flex-col">
               <span id="detail-rate" class="font-headline text-headline-sm text-light-primary tabular-nums">91.7%</span>
@@ -399,4 +428,4 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
   
 
 
-<script type="module" src="app.js"></script></body></html>
+<script type="module" src="/app.js"></script></body></html>

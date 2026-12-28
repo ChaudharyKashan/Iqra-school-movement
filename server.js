@@ -25,9 +25,40 @@ const PUBLIC_FILES = new Set([
   'teacher_admin_panel_mobile.html',
 ]);
 
-app.get('/', (_req, res) => {
-  res.sendFile(path.join(__dirname, 'index.html'));
+const isMobileRequest = (req) =>
+  /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini|Mobile/i.test(
+    req.get('user-agent') || ''
+  );
+
+const sendResponsive = (res, req, baseName) => {
+  const variant = isMobileRequest(req) ? 'mobile' : 'desktop';
+  return res.sendFile(path.join(__dirname, `${baseName}_${variant}.html`));
+};
+
+// Public website at root domain
+app.get('/', (req, res) => {
+  return sendResponsive(res, req, 'iqra_school_movement_public_website');
 });
+
+// Direct slash routes for hidden role-based portals
+app.get(['/student', '/student/'], (req, res) => {
+  return sendResponsive(res, req, 'student_portal');
+});
+
+app.get(['/parent', '/parent/', '/parents', '/parents/'], (req, res) => {
+  return sendResponsive(res, req, 'parents_portal');
+});
+
+app.get(['/teacher', '/teacher/'], (req, res) => {
+  return sendResponsive(res, req, 'teacher_admin_panel');
+});
+
+app.get(
+  ['/super', '/super/', '/super-admin', '/super-admin/', '/superadmin', '/superadmin/', '/admin', '/admin/'],
+  (req, res) => {
+    return sendResponsive(res, req, 'super_teacher_principal_farooq_azam');
+  }
+);
 
 app.get('/:file', (req, res, next) => {
   const file = req.params.file;
@@ -37,8 +68,8 @@ app.get('/:file', (req, res, next) => {
   return next();
 });
 
-app.use((_req, res) => {
-  res.sendFile(path.join(__dirname, 'index.html'));
+app.use((req, res) => {
+  return sendResponsive(res, req, 'iqra_school_movement_public_website');
 });
 
 app.listen(PORT, HOST, () => {
