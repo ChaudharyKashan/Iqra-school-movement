@@ -1,10 +1,15 @@
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/11.4.0/firebase-app.js';
 import {
+  createUserWithEmailAndPassword,
+  EmailAuthProvider,
   getAuth,
-  GoogleAuthProvider,
   onAuthStateChanged,
-  signInWithPopup,
+  reauthenticateWithCredential,
+  sendEmailVerification,
+  sendPasswordResetEmail,
+  signInWithEmailAndPassword,
   signOut,
+  updatePassword,
 } from 'https://www.gstatic.com/firebasejs/11.4.0/firebase-auth.js';
 import {
   addDoc,
@@ -173,7 +178,40 @@ const cfg = await fetch('/firebase-applet-config.json').then((r) => {
 const app = initializeApp(cfg);
 const auth = getAuth(app);
 const db = getFirestore(app, cfg.firestoreDatabaseId);
-const googleProvider = new GoogleAuthProvider();
+let secondaryAuthInstance = null;
+function getSecondaryAuth() {
+  if (!secondaryAuthInstance) {
+    const secondaryApp = initializeApp(cfg, 'teacher-provisioner');
+    secondaryAuthInstance = getAuth(secondaryApp);
+  }
+  return secondaryAuthInstance;
+}
+
+function formatAuthError(err) {
+  const code = err?.code || '';
+  if (code === 'auth/operation-not-allowed') {
+    return 'Email/Password sign-in is not enabled yet in Firebase Console. Go to Firebase Console -> Authentication -> Sign-in method -> Email/Password -> Enable -> Save.';
+  }
+  if (code === 'auth/invalid-credential' || code === 'auth/wrong-password' || code === 'auth/user-not-found') {
+    return 'Incorrect email or password. Please check your credentials and try again.';
+  }
+  if (code === 'auth/email-already-in-use') {
+    return 'An account with this email already exists.';
+  }
+  if (code === 'auth/weak-password') {
+    return 'Password must be at least 6 characters long.';
+  }
+  if (code === 'auth/invalid-email') {
+    return 'Please enter a valid email address.';
+  }
+  if (code === 'auth/too-many-requests') {
+    return 'Too many attempts. Please wait a few minutes and try again.';
+  }
+  if (code === 'auth/requires-recent-login') {
+    return 'Please sign out and sign in again before changing your password.';
+  }
+  return err instanceof Error ? err.message : String(err);
+}
 
 function handleFirestoreError(error, operationType, path) {
   const errInfo = {
@@ -867,7 +905,7 @@ if (isParentsPage) {
 }
 
 // =========================================================================
-// 4. TEACHER & SUPER ADMIN PORTALS (/teacher, /super-admin) — Google Sign-In
+// 4. TEACHER & SUPER ADMIN PORTALS (/teacher, /super-admin) — Email & Password
 // =========================================================================
 if (isTeacherPage || isSuperPage) {
   const needRoles = isSuperPage ? ['admin'] : ['teacher', 'admin'];
@@ -879,6 +917,8 @@ if (isTeacherPage || isSuperPage) {
   let activeFacultyFilter = 'all';
   let activeSuperTab = 'teachers';
   let pendingReceipts = {};
+  let lastCreatedTeacher = null;
+  let authSignupMode = false;
 
   let state = {
     students: [],
@@ -898,10 +938,67 @@ if (isTeacherPage || isSuperPage) {
     location.href = '/';
   });
 
-  function showStaffLogin(errorMsg = '', pendingMode = false) {
+  function showStaffLogin(errorMsg = '', mode = 'login') {
     const veil = getVeil();
     veil.hidden = false;
     const title = isSuperPage ? 'Super Admin / Principal Control' : 'Teacher Admin Panel';
+    let bodyHtml = '';
+
+    if (mode === 'pending') {
+      bodyHtml = `
+        <div class="rounded-lg border border-amber-200 bg-amber-50 text-amber-900 text-sm p-3 flex flex-col gap-1">
+          <strong>Account Pending Approval</strong>
+          <span>Signed in as <b>${esc(currentUser?.email || '')}</b>. Please ask the Principal / Super Admin to assign your role as Teacher or Admin.</span>
+        </div>
+        <div class="flex gap-2">
+          <button id="iqra-refresh-btn" type="button" class="flex-1 py-2.5 px-4 rounded-lg bg-[#005C55] text-white font-semibold hover:bg-[#0F766E]">Refresh Status</button>
+          <button id="iqra-signout-btn" type="button" class="py-2.5 px-4 rounded-lg border border-[#BDC9C6] text-[#181C1C] font-medium hover:bg-[#F1F4F3]">Sign Out</button>
+        </div>
+      `;
+    } else if (mode === 'verify') {
+      bodyHtml = `
+        <div class="rounded-lg border border-amber-200 bg-amber-50 text-amber-900 text-sm p-3 flex flex-col gap-1">
+          <strong>Email Verification Required</strong>
+          <span>Signed in as <b>${esc(currentUser?.email || '')}</b>. Please click the verification link in your email inbox to unlock Super Admin access.</span>
+        </div>
+        <div class="flex flex-col gap-2">
+          <button id="iqra-send-verify-btn" type="button" class="w-full py-2.5 px-4 rounded-lg bg-[#005C55] text-white font-semibold hover:bg-[#0F766E]">Send Verification Email</button>
+          <div class="flex gap-2">
+            <button id="iqra-recheck-verify-btn" type="button" class="flex-1 py-2.5 px-4 rounded-lg border border-[#005C55] text-[#005C55] font-semibold hover:bg-[#F1F4F3]">I Verified — Refresh</button>
+            <button id="iqra-signout-btn" type="button" class="py-2.5 px-4 rounded-lg border border-[#BDC9C6] text-[#181C1C] font-medium hover:bg-[#F1F4F3]">Sign Out</button>
+          </div>
+        </div>
+      `;
+    } else {
+      const desc = isSuperPage
+        ? authSignupMode
+          ? `Create your Super Admin password for <strong>${esc(BOOTSTRAPPED_ADMIN_EMAIL)}</strong>, then verify your email once.`
+          : 'Enter your Super Admin email and password to sign in.'
+        : 'Enter the email and password provided by your Super Admin to sign in.';
+      bodyHtml = `
+        <p class="text-sm text-[#3E4947]">${desc}</p>
+        <form id="iqra-staff-login-form" class="flex flex-col gap-3">
+          <div class="flex flex-col gap-1">
+            <label for="iqra-staff-email" class="text-xs font-semibold text-[#3E4947]">Email Address</label>
+            <input id="iqra-staff-email" type="email" required autocomplete="username" placeholder="${isSuperPage ? esc(BOOTSTRAPPED_ADMIN_EMAIL) : 'teacher@iqraschool.pk'}" value="${isSuperPage && authSignupMode ? esc(BOOTSTRAPPED_ADMIN_EMAIL) : ''}" class="w-full rounded-lg border border-[#BDC9C6] bg-[#F7FAF8] px-3.5 py-2.5 text-sm focus:border-[#005C55] focus:ring-1 focus:ring-[#005C55]">
+          </div>
+          <div class="flex flex-col gap-1">
+            <label for="iqra-staff-password" class="text-xs font-semibold text-[#3E4947]">${authSignupMode ? 'Create Password (min 6 characters)' : 'Password'}</label>
+            <input id="iqra-staff-password" type="password" required minlength="6" autocomplete="${authSignupMode ? 'new-password' : 'current-password'}" placeholder="Enter password" class="w-full rounded-lg border border-[#BDC9C6] bg-[#F7FAF8] px-3.5 py-2.5 text-sm focus:border-[#005C55] focus:ring-1 focus:ring-[#005C55]">
+          </div>
+          <button type="submit" class="w-full py-2.5 px-4 rounded-lg bg-[#005C55] text-white font-semibold hover:bg-[#0F766E]">${authSignupMode ? 'Create Admin Password' : 'Sign In'}</button>
+        </form>
+        <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
+          <button id="iqra-forgot-pass-btn" type="button" class="text-[#005C55] hover:underline">Forgot Password?</button>
+          ${
+            isSuperPage
+              ? `<button id="iqra-toggle-signup-btn" type="button" class="text-[#005C55] hover:underline">${authSignupMode ? 'Already have a password? Sign In' : 'First-time Admin Setup'}</button>`
+              : `<span class="text-[#3E4947]">Need a password? Ask Super Admin.</span>`
+          }
+        </div>
+      `;
+    }
+
     veil.innerHTML = `
       <div class="bg-white border border-[#BDC9C6] rounded-xl shadow-sm p-8 max-w-md w-full flex flex-col gap-4">
         <div class="flex items-center gap-3">
@@ -912,33 +1009,69 @@ if (isTeacherPage || isSuperPage) {
           </div>
         </div>
         ${errorMsg ? `<div class="rounded-lg border border-red-200 bg-red-50 text-red-800 text-sm p-3">${esc(errorMsg)}</div>` : ''}
-        ${
-          pendingMode
-            ? `
-              <div class="rounded-lg border border-amber-200 bg-amber-50 text-amber-900 text-sm p-3 flex flex-col gap-1">
-                <strong>Account Pending Approval</strong>
-                <span>Signed in as <b>${esc(currentUser?.email || '')}</b>. Please ask the Principal / Super Admin to assign your role as Teacher or Admin.</span>
-              </div>
-              <div class="flex gap-2">
-                <button id="iqra-refresh-btn" type="button" class="flex-1 py-2.5 px-4 rounded-lg bg-[#005C55] text-white font-semibold hover:bg-[#0F766E]">Refresh Status</button>
-                <button id="iqra-signout-btn" type="button" class="py-2.5 px-4 rounded-lg border border-[#BDC9C6] text-[#181C1C] font-medium hover:bg-[#F1F4F3]">Sign Out</button>
-              </div>
-            `
-            : `
-              <p class="text-sm text-[#3E4947]">Sign in with your authorized Google account to access this staff portal.</p>
-              <button id="iqra-google-btn" type="button" class="w-full py-2.5 px-4 rounded-lg bg-[#005C55] text-white font-semibold hover:bg-[#0F766E]">Sign in with Google</button>
-            `
-        }
+        ${bodyHtml}
         <a href="/" class="text-center text-sm text-[#005C55] hover:underline pt-1">&larr; Back to School Website</a>
       </div>
     `;
-    $('iqra-google-btn')?.addEventListener('click', async () => {
+
+    $('iqra-staff-login-form')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const email = val('iqra-staff-email');
+      const password = $('iqra-staff-password')?.value || '';
+      if (!email || !password) return;
+      showLoading(authSignupMode ? 'Creating admin account...' : 'Signing in...');
       try {
-        await signInWithPopup(auth, googleProvider);
+        if (isSuperPage && authSignupMode) {
+          const cred = await createUserWithEmailAndPassword(auth, email, password);
+          await sendEmailVerification(cred.user).catch(() => {});
+          authSignupMode = false;
+          toast('Verification email sent! Check your inbox to unlock Super Admin.', 'success');
+        } else {
+          await signInWithEmailAndPassword(auth, email, password);
+        }
       } catch (err) {
-        showStaffLogin(`Sign-in failed: ${err instanceof Error ? err.message : String(err)}`);
+        showStaffLogin(formatAuthError(err), 'login');
       }
     });
+
+    $('iqra-forgot-pass-btn')?.addEventListener('click', async () => {
+      const email = val('iqra-staff-email');
+      if (!email) {
+        return toast('Enter your email address first, then click Forgot Password.', 'error');
+      }
+      try {
+        await sendPasswordResetEmail(auth, email);
+        toast(`Password reset link sent to ${email}.`, 'success');
+      } catch (err) {
+        toast(formatAuthError(err), 'error');
+      }
+    });
+
+    $('iqra-toggle-signup-btn')?.addEventListener('click', () => {
+      authSignupMode = !authSignupMode;
+      showStaffLogin('', 'login');
+    });
+
+    $('iqra-send-verify-btn')?.addEventListener('click', async () => {
+      if (!auth.currentUser) return;
+      try {
+        await sendEmailVerification(auth.currentUser);
+        toast(`Verification email sent to ${auth.currentUser.email}.`, 'success');
+      } catch (err) {
+        toast(formatAuthError(err), 'error');
+      }
+    });
+
+    $('iqra-recheck-verify-btn')?.addEventListener('click', async () => {
+      if (!auth.currentUser) return;
+      try {
+        await auth.currentUser.reload();
+        bootStaff(auth.currentUser);
+      } catch (err) {
+        toast(formatAuthError(err), 'error');
+      }
+    });
+
     $('iqra-refresh-btn')?.addEventListener('click', () => bootStaff(currentUser));
     $('iqra-signout-btn')?.addEventListener('click', async () => signOut(auth));
   }
@@ -1402,6 +1535,42 @@ if (isTeacherPage || isSuperPage) {
       setText('detail-absent', '0');
       setText('detail-rate', '—');
     }
+
+    ensureChangePasswordCard();
+  }
+
+  function ensureChangePasswordCard() {
+    if ($('iqra-change-pass-card')) return;
+    const main = document.querySelector('main');
+    if (!main) return;
+    const card = document.createElement('section');
+    card.id = 'iqra-change-pass-card';
+    card.className =
+      'bg-light-surface-container-lowest border border-light-outline-variant rounded-md p-gutter-md shadow-sm flex flex-col gap-gutter-sm';
+    card.innerHTML = `
+      <div>
+        <h2 class="font-headline text-title-md text-light-on-surface">Change My Password</h2>
+        <p class="font-body text-body-md text-light-on-surface-variant">Update the password you use to sign in to this portal.</p>
+      </div>
+      <div class="grid grid-cols-1 md:grid-cols-12 gap-gutter-sm items-end">
+        <div class="md:col-span-3 flex flex-col gap-1">
+          <label for="iqra-cur-pass" class="text-xs text-light-on-surface-variant">Current Password</label>
+          <input id="iqra-cur-pass" type="password" autocomplete="current-password" placeholder="Current password" class="w-full rounded border border-light-outline-variant bg-light-surface px-3 py-2 text-sm">
+        </div>
+        <div class="md:col-span-3 flex flex-col gap-1">
+          <label for="iqra-new-pass" class="text-xs text-light-on-surface-variant">New Password (min 6)</label>
+          <input id="iqra-new-pass" type="password" autocomplete="new-password" placeholder="New password" class="w-full rounded border border-light-outline-variant bg-light-surface px-3 py-2 text-sm">
+        </div>
+        <div class="md:col-span-3 flex flex-col gap-1">
+          <label for="iqra-confirm-pass" class="text-xs text-light-on-surface-variant">Confirm New Password</label>
+          <input id="iqra-confirm-pass" type="password" autocomplete="new-password" placeholder="Repeat new password" class="w-full rounded border border-light-outline-variant bg-light-surface px-3 py-2 text-sm">
+        </div>
+        <div class="md:col-span-3">
+          <button id="iqra-update-pass-btn" type="button" class="w-full py-2 px-4 rounded bg-light-primary text-light-on-primary font-body text-label-sm hover:bg-light-primary-container">Update Password</button>
+        </div>
+      </div>
+    `;
+    main.appendChild(card);
   }
 
   function renderSuper() {
@@ -1556,6 +1725,43 @@ if (isTeacherPage || isSuperPage) {
     let tabBody = '';
     if (activeSuperTab === 'teachers') {
       tabBody = `
+        <div class="bg-light-surface-container-low border border-light-outline-variant rounded-md p-gutter-md mb-4 flex flex-col gap-gutter-sm">
+          <div>
+            <h3 class="font-headline text-title-md text-light-on-surface">Create Teacher Account (Email &amp; Password)</h3>
+            <p class="text-xs text-light-on-surface-variant">Assign an email and initial password to a teacher. They can log in at /teacher and change their password anytime.</p>
+          </div>
+          <div class="grid grid-cols-1 md:grid-cols-12 gap-3 items-end">
+            <div class="md:col-span-3 flex flex-col gap-1">
+              <label for="sa-new-teacher-name" class="text-xs text-light-on-surface-variant">Teacher Name *</label>
+              <input id="sa-new-teacher-name" type="text" placeholder="e.g. Ali Hassan" class="rounded border border-light-outline-variant bg-white px-3 py-2 text-sm">
+            </div>
+            <div class="md:col-span-2 flex flex-col gap-1">
+              <label for="sa-new-teacher-wing" class="text-xs text-light-on-surface-variant">Wing / Subject</label>
+              <input id="sa-new-teacher-wing" type="text" placeholder="e.g. Primary Wing" class="rounded border border-light-outline-variant bg-white px-3 py-2 text-sm">
+            </div>
+            <div class="md:col-span-3 flex flex-col gap-1">
+              <label for="sa-new-teacher-email" class="text-xs text-light-on-surface-variant">Teacher Email *</label>
+              <input id="sa-new-teacher-email" type="email" placeholder="ali@iqraschool.pk" class="rounded border border-light-outline-variant bg-white px-3 py-2 text-sm">
+            </div>
+            <div class="md:col-span-2 flex flex-col gap-1">
+              <label for="sa-new-teacher-pass" class="text-xs text-light-on-surface-variant">Initial Password *</label>
+              <input id="sa-new-teacher-pass" type="text" placeholder="Min 6 chars" class="rounded border border-light-outline-variant bg-white px-3 py-2 text-sm font-mono">
+            </div>
+            <div class="md:col-span-2">
+              <button id="sa-create-teacher-btn" type="button" class="w-full py-2 px-3 rounded bg-light-primary text-light-on-primary font-body text-label-sm hover:bg-light-primary-container">+ Create Teacher</button>
+            </div>
+          </div>
+          ${
+            lastCreatedTeacher
+              ? `
+            <div class="rounded border border-emerald-200 bg-emerald-50 text-emerald-900 text-xs p-3 flex flex-wrap items-center justify-between gap-2">
+              <span><strong>Teacher created:</strong> ${esc(lastCreatedTeacher.name)} — Email: <code class="font-mono bg-white px-1 rounded">${esc(lastCreatedTeacher.email)}</code> | Password: <code class="font-mono bg-white px-1 rounded">${esc(lastCreatedTeacher.password)}</code> (Share securely; teacher can change it after login.)</span>
+              <button id="sa-dismiss-cred-btn" type="button" class="text-emerald-800 font-semibold hover:underline">Dismiss</button>
+            </div>
+          `
+              : ''
+          }
+        </div>
         <div class="overflow-x-auto">
           <table class="w-full text-left border-collapse text-sm">
             <thead>
@@ -1564,6 +1770,7 @@ if (isTeacherPage || isSuperPage) {
                 <th class="py-2.5 px-3">Email</th>
                 <th class="py-2.5 px-3">Wing</th>
                 <th class="py-2.5 px-3">Role</th>
+                <th class="py-2.5 px-3">Password</th>
               </tr>
             </thead>
             <tbody class="divide-y divide-light-outline-variant">
@@ -1580,6 +1787,9 @@ if (isTeacherPage || isSuperPage) {
                         .map((r) => `<option value="${r}" ${r === u.role ? 'selected' : ''}>${r}</option>`)
                         .join('')}
                     </select>
+                  </td>
+                  <td class="py-2.5 px-3">
+                    <button type="button" data-act="reset-staff-pass" data-email="${esc(u.email)}" class="px-2.5 py-1 rounded border border-light-outline-variant text-xs text-light-primary hover:bg-light-surface-container-low">Send Reset Email</button>
                   </td>
                 </tr>
               `
@@ -2454,6 +2664,74 @@ if (isTeacherPage || isSuperPage) {
           return await savePrincipalInfo('m-sa-name-in', 'm-sa-phone-in');
         case 'sa-seed-btn':
           return await seedSampleData();
+        case 'sa-create-teacher-btn': {
+          const name = clamp(val('sa-new-teacher-name'), 100);
+          const wing = clamp(val('sa-new-teacher-wing') || 'Faculty', 60);
+          const email = clamp(val('sa-new-teacher-email'), 150).toLowerCase();
+          const password = $('sa-new-teacher-pass')?.value || '';
+          if (!name || !email || password.length < 6) {
+            return toast('Enter Teacher Name, valid Email, and a Password (min 6 characters).', 'error');
+          }
+          try {
+            const secAuth = getSecondaryAuth();
+            const cred = await createUserWithEmailAndPassword(secAuth, email, password);
+            const newUid = cred.user.uid;
+            await signOut(secAuth);
+            await setDoc(doc(db, 'profiles', newUid), {
+              uid: newUid,
+              fullName: name,
+              email,
+              phone: '',
+              role: 'teacher',
+              wing,
+              createdAt: serverTimestamp(),
+              updatedAt: serverTimestamp(),
+            });
+            await setDoc(doc(db, 'directory', newUid), {
+              uid: newUid,
+              fullName: name,
+              role: 'teacher',
+              wing,
+              updatedAt: serverTimestamp(),
+            });
+            lastCreatedTeacher = { name, email, password };
+            toast(`Teacher account created for ${name}!`, 'success');
+            await loadAllData();
+          } catch (err) {
+            toast(formatAuthError(err), 'error');
+          }
+          break;
+        }
+        case 'sa-dismiss-cred-btn':
+          lastCreatedTeacher = null;
+          renderSuper();
+          break;
+        case 'iqra-update-pass-btn': {
+          const curPass = $('iqra-cur-pass')?.value || '';
+          const newPass = $('iqra-new-pass')?.value || '';
+          const confirmPass = $('iqra-confirm-pass')?.value || '';
+          if (!curPass || newPass.length < 6) {
+            return toast('Enter current password and a new password (min 6 characters).', 'error');
+          }
+          if (newPass !== confirmPass) {
+            return toast('New password and confirmation do not match.', 'error');
+          }
+          if (!currentUser?.email) {
+            return toast('No active email account found.', 'error');
+          }
+          try {
+            const cred = EmailAuthProvider.credential(currentUser.email, curPass);
+            await reauthenticateWithCredential(currentUser, cred);
+            await updatePassword(currentUser, newPass);
+            ['iqra-cur-pass', 'iqra-new-pass', 'iqra-confirm-pass'].forEach((i) => {
+              if ($(i)) $(i).value = '';
+            });
+            toast('Your password has been updated!', 'success');
+          } catch (err) {
+            toast(formatAuthError(err), 'error');
+          }
+          break;
+        }
         default:
           break;
       }
@@ -2463,28 +2741,50 @@ if (isTeacherPage || isSuperPage) {
     }
   });
 
+  // Reset email action for staff rows
+  document.addEventListener('click', async (e) => {
+    const btn = e.target.closest('button[data-act="reset-staff-pass"]');
+    if (!btn) return;
+    const email = btn.dataset.email;
+    if (!email) return;
+    try {
+      await sendPasswordResetEmail(auth, email);
+      toast(`Password reset link sent to ${email}.`, 'success');
+    } catch (err) {
+      toast(formatAuthError(err), 'error');
+    }
+  });
+
   async function bootStaff(user) {
     currentUser = user;
     if (!user) {
       me = null;
-      return showStaffLogin();
+      return showStaffLogin('', 'login');
+    }
+    if (
+      isSuperPage &&
+      user.email?.toLowerCase() === BOOTSTRAPPED_ADMIN_EMAIL &&
+      !user.emailVerified
+    ) {
+      return showStaffLogin('', 'verify');
     }
     showLoading('Loading profile and school records...');
     try {
       me = await ensureProfile(user);
     } catch (err) {
       console.error(err);
-      return showStaffLogin('Unable to load user profile from Firestore.');
+      return showStaffLogin('Unable to load user profile from Firestore.', 'login');
     }
     if (me.role === 'pending') {
-      return showStaffLogin('', true);
+      return showStaffLogin('', 'pending');
     }
     if (!needRoles.includes(me.role)) {
-      return showStaffLogin(`Your account (${me.role}) does not have access to this portal.`);
+      return showStaffLogin(`Your account (${me.role}) does not have access to this portal.`, 'login');
     }
     getVeil().hidden = true;
     try {
       await loadAllData();
+      ensureChangePasswordCard();
     } catch (err) {
       console.error(err);
       toast('Could not load Firestore records. Check console for details.', 'error');

@@ -11,7 +11,10 @@ service cloud.firestore {
     // ---------- Global Primitives ----------
     function incoming() { return request.resource.data; }
     function existing() { return resource.data; }
-    function isSignedIn() { return request.auth != null; }
+    function isSignedIn() {
+      return request.auth != null &&
+        request.auth.token.firebase.sign_in_provider != 'anonymous';
+    }
     function isVerifiedEmail() { return isSignedIn() && request.auth.token.email_verified == true; }
     function isValidId(id) { return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$'); }
     function isValidOptId(id) { return id is string && (id == '' || (id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$'))); }
@@ -28,13 +31,13 @@ service cloud.firestore {
 
     function isAdmin() {
       return isBootstrappedAdmin() || (
-        isVerifiedEmail() &&
+        isSignedIn() &&
         exists(/databases/$(database)/documents/admins/$(request.auth.uid))
       );
     }
 
     function isTeacher() {
-      return isVerifiedEmail() &&
+      return isSignedIn() &&
         exists(/databases/$(database)/documents/profiles/$(request.auth.uid)) &&
         get(/databases/$(database)/documents/profiles/$(request.auth.uid)).data.role == 'teacher';
     }
@@ -237,9 +240,9 @@ service cloud.firestore {
 
     // 2. Private user profiles (PII isolated to owner or admin)
     match /profiles/{uid} {
-      allow get: if isVerifiedEmail() && isValidId(uid) && (uid == request.auth.uid || isAdmin());
+      allow get: if isSignedIn() && isValidId(uid) && (uid == request.auth.uid || isAdmin());
       allow list: if isAdmin();
-      allow create: if isVerifiedEmail() && isValidId(uid) && isValidProfile(incoming(), uid) &&
+      allow create: if isSignedIn() && isValidId(uid) && isValidProfile(incoming(), uid) &&
         incoming().keys().hasAll(['uid', 'fullName', 'email', 'phone', 'role', 'wing', 'createdAt', 'updatedAt']) &&
         incoming().keys().hasOnly(['uid', 'fullName', 'email', 'phone', 'role', 'wing', 'createdAt', 'updatedAt']) &&
         incoming().createdAt == request.time && (
@@ -249,7 +252,7 @@ service cloud.firestore {
           )) ||
           isAdmin()
         );
-      allow update: if isVerifiedEmail() && isValidId(uid) && isValidProfile(incoming(), uid) &&
+      allow update: if isSignedIn() && isValidId(uid) && isValidProfile(incoming(), uid) &&
         incoming().uid == existing().uid &&
         incoming().createdAt == existing().createdAt && (
           (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'phone', 'role', 'wing', 'updatedAt'])) ||
@@ -263,14 +266,14 @@ service cloud.firestore {
 
     // 3. Non-PII display directory
     match /directory/{uid} {
-      allow get: if isVerifiedEmail() && isValidId(uid);
-      allow list: if isVerifiedEmail() && (
+      allow get: if isSignedIn() && isValidId(uid);
+      allow list: if isSignedIn() && (
         isStaff() ||
         resource.data.uid == request.auth.uid ||
         resource.data.role == 'teacher' ||
         resource.data.role == 'admin'
       );
-      allow create: if isVerifiedEmail() && isValidId(uid) && isValidDirectory(incoming(), uid) &&
+      allow create: if isSignedIn() && isValidId(uid) && isValidDirectory(incoming(), uid) &&
         incoming().keys().hasAll(['uid', 'fullName', 'role', 'wing', 'updatedAt']) &&
         incoming().keys().hasOnly(['uid', 'fullName', 'role', 'wing', 'updatedAt']) && (
           (uid == request.auth.uid && (
@@ -279,7 +282,7 @@ service cloud.firestore {
           )) ||
           isAdmin()
         );
-      allow update: if isVerifiedEmail() && isValidId(uid) && isValidDirectory(incoming(), uid) &&
+      allow update: if isSignedIn() && isValidId(uid) && isValidDirectory(incoming(), uid) &&
         incoming().uid == existing().uid && (
           (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'role', 'wing', 'updatedAt'])) ||
           (uid == request.auth.uid &&
@@ -291,7 +294,7 @@ service cloud.firestore {
 
     // 4. Trusted admin marker docs
     match /admins/{uid} {
-      allow get: if isVerifiedEmail() && isValidId(uid) && (uid == request.auth.uid || isAdmin());
+      allow get: if isSignedIn() && isValidId(uid) && (uid == request.auth.uid || isAdmin());
       allow list: if isAdmin();
       allow create: if isAdmin() && isValidId(uid) && isValidAdminMarker(incoming(), uid) &&
         incoming().keys().hasAll(['uid', 'grantedBy', 'createdAt']) &&
@@ -419,9 +422,9 @@ service cloud.firestore {
 
     // 12. Teacher self-attendance (locked once submitted; Super Admin approves)
     match /staff_attendance/{recId} {
-      allow get: if isVerifiedEmail() && isValidId(recId) && (isAdmin() || existing().teacherId == request.auth.uid);
-      allow list: if isVerifiedEmail() && (isAdmin() || resource.data.teacherId == request.auth.uid);
-      allow create: if isVerifiedEmail() && isValidId(recId) && isValidStaffAttendance(incoming()) &&
+      allow get: if isSignedIn() && isValidId(recId) && (isAdmin() || existing().teacherId == request.auth.uid);
+      allow list: if isSignedIn() && (isAdmin() || resource.data.teacherId == request.auth.uid);
+      allow create: if isSignedIn() && isValidId(recId) && isValidStaffAttendance(incoming()) &&
         incoming().keys().hasAll(['teacherId', 'teacherName', 'wing', 'day', 'status', 'approved', 'approvedBy', 'createdAt', 'updatedAt']) &&
         incoming().keys().hasOnly(['teacherId', 'teacherName', 'wing', 'day', 'status', 'approved', 'approvedBy', 'createdAt', 'updatedAt']) &&
         incoming().createdAt == request.time && (
@@ -438,13 +441,13 @@ service cloud.firestore {
 
     // 13. Private teacher bank accounts
     match /bank_accounts/{teacherId} {
-      allow get: if isVerifiedEmail() && isValidId(teacherId) && (teacherId == request.auth.uid || isAdmin());
+      allow get: if isSignedIn() && isValidId(teacherId) && (teacherId == request.auth.uid || isAdmin());
       allow list: if isAdmin();
-      allow create: if isVerifiedEmail() && isValidId(teacherId) && isValidBankAccount(incoming(), teacherId) &&
+      allow create: if isSignedIn() && isValidId(teacherId) && isValidBankAccount(incoming(), teacherId) &&
         incoming().keys().hasAll(['teacherId', 'method', 'title', 'number', 'updatedAt']) &&
         incoming().keys().hasOnly(['teacherId', 'method', 'title', 'number', 'updatedAt']) &&
         ((isTeacher() && teacherId == request.auth.uid) || isAdmin());
-      allow update: if isVerifiedEmail() && isValidId(teacherId) && isValidBankAccount(incoming(), teacherId) &&
+      allow update: if isSignedIn() && isValidId(teacherId) && isValidBankAccount(incoming(), teacherId) &&
         incoming().teacherId == existing().teacherId &&
         incoming().diff(existing()).affectedKeys().hasOnly(['method', 'title', 'number', 'updatedAt']) &&
         ((isTeacher() && teacherId == request.auth.uid) || isAdmin());
@@ -453,8 +456,8 @@ service cloud.firestore {
 
     // 14. Monthly teacher salaries & receipt metadata
     match /salaries/{salId} {
-      allow get: if isVerifiedEmail() && isValidId(salId) && (isAdmin() || existing().teacherId == request.auth.uid);
-      allow list: if isVerifiedEmail() && (isAdmin() || resource.data.teacherId == request.auth.uid);
+      allow get: if isSignedIn() && isValidId(salId) && (isAdmin() || existing().teacherId == request.auth.uid);
+      allow list: if isSignedIn() && (isAdmin() || resource.data.teacherId == request.auth.uid);
       allow create: if isAdmin() && isValidId(salId) && isValidSalary(incoming()) &&
         incoming().keys().hasAll(['teacherId', 'teacherName', 'month', 'paid', 'receiptName', 'updatedBy', 'updatedAt']) &&
         incoming().keys().hasOnly(['teacherId', 'teacherName', 'month', 'paid', 'receiptName', 'updatedBy', 'updatedAt']);
