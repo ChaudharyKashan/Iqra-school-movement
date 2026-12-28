@@ -72,6 +72,10 @@ app.use((req, res) => {
   return sendResponsive(res, req, 'iqra_school_movement_public_website');
 });
 
-app.listen(PORT, HOST, () => {
-  console.log(`Iqra School Movement server running at http://${HOST}:${PORT}`);
-});
+if (!process.env.VERCEL) {
+  app.listen(PORT, HOST, () => {
+    console.log(`Iqra School Movement server running at http://${HOST}:${PORT}`);
+  });
+}
+
+export default app;
