@@ -12,6 +12,7 @@ const HOST = '0.0.0.0';
 const PUBLIC_FILES = new Set([
   'index.html',
   'app.js',
+  'firebase-applet-config.json',
   'iqra_school_movement_public_website_desktop.html',
   'iqra_school_movement_public_website_mobile.html',
   'parents_portal_desktop.html',
